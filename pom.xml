@@ -89,7 +89,7 @@
         <!-- https://central.sonatype.com/artifact/org.openjfx/javafx-controls -->
         <javafx.version>25.0.5.1</javafx.version>
         <!--endregion-->
-        <!-- region dependency overrides CVEs -->
+        <!-- region Transitive dependency overrides CVEs -->
         <!-- https://central.sonatype.com/artifact/org.codehaus.plexus/plexus-utils -->
         <plexus.utils.version>3.7.0</plexus.utils.version>
         <!-- https://central.sonatype.com/artifact/commons-codec/commons-codec -->
@@ -308,7 +308,7 @@
 
     <dependencyManagement>
         <dependencies>
-            <!-- region Dependencies CVEs -->
+            <!-- region Transitive Dependencies CVEs -->
             <dependency>
                 <groupId>org.codehaus.plexus</groupId>
                 <artifactId>plexus-utils</artifactId>
