@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
 
     <groupId>io.github.bsels</groupId>
@@ -44,7 +45,7 @@
         <!-- https://central.sonatype.com/artifact/org.jacoco/jacoco-maven-plugin -->
         <jacoco.version>0.8.16</jacoco.version>
         <!-- https://central.sonatype.com/artifact/org.apache.maven/maven-core -->
-        <maven.plugin.api.version>3.10.0</maven.plugin.api.version>
+        <maven.plugin.api.version>3.10.3</maven.plugin.api.version>
         <!-- https://central.sonatype.com/artifact/org.apache.maven.plugins/maven-enforcer-plugin -->
         <maven.enforcer.plugin.version>3.7.0</maven.enforcer.plugin.version>
         <!-- https://central.sonatype.com/artifact/org.apache.maven.plugins/maven-dependency-plugin -->
@@ -56,7 +57,7 @@
         <!-- https://central.sonatype.com/artifact/org.apache.maven.plugins/maven-failsafe-plugin -->
         <maven.failsafe.plugin.version>3.6.1</maven.failsafe.plugin.version>
         <!-- https://central.sonatype.com/artifact/org.codehaus.mojo/build-helper-maven-plugin -->
-        <build.helper.maven.plugin.version>3.8.0</build.helper.maven.plugin.version>
+        <build.helper.maven.plugin.version>3.9.0</build.helper.maven.plugin.version>
         <!-- https://central.sonatype.com/artifact/org.apache.maven.plugins/maven-plugin-plugin -->
         <maven.plugin.plugin.version>3.16.0</maven.plugin.plugin.version>
         <!-- https://central.sonatype.com/artifact/org.apache.maven.plugins/maven-gpg-plugin -->
@@ -68,7 +69,7 @@
         <!-- https://central.sonatype.com/artifact/org.sonatype.central/central-publishing-maven-plugin -->
         <central.publishing.maven.plugin.version>0.12.0</central.publishing.maven.plugin.version>
         <!-- https://central.sonatype.com/artifact/io.github.bsels/semantic-version-maven-plugin -->
-        <semantic.versioning.plugin>1.8.2</semantic.versioning.plugin>
+        <semantic.versioning.plugin>1.8.3</semantic.versioning.plugin>
         <!--endregion-->
         <!--region Dependency versions -->
         <!-- https://central.sonatype.com/artifact/org.assertj/assertj-core -->
@@ -80,14 +81,20 @@
         <!-- https://central.sonatype.com/artifact/org.apache.maven.plugin-tools/maven-plugin-annotations -->
         <maven.plugin.version>3.16.0</maven.plugin.version>
         <!-- https://central.sonatype.com/artifact/org.mockito/mockito-core -->
-        <mockito.version>5.24.0</mockito.version>
+        <mockito.version>5.25.0</mockito.version>
         <!-- https://central.sonatype.com/artifact/org.codehaus.plexus/plexus-java -->
-        <plexus.java.version>1.7.0</plexus.java.version>
+        <plexus.java.version>1.7.1</plexus.java.version>
         <!-- https://central.sonatype.com/artifact/org.codehaus.plexus/plexus-archiver -->
-        <plexus.archiver.version>4.16.0</plexus.archiver.version>
+        <plexus.archiver.version>4.16.1</plexus.archiver.version>
         <!-- https://central.sonatype.com/artifact/org.openjfx/javafx-controls -->
-        <javafx.version>25.0.5</javafx.version>
+        <javafx.version>25.0.5.1</javafx.version>
         <!--endregion-->
+        <!-- region Transitive dependency overrides CVEs -->
+        <!-- https://central.sonatype.com/artifact/org.codehaus.plexus/plexus-utils -->
+        <plexus.utils.version>3.7.0</plexus.utils.version>
+        <!-- https://central.sonatype.com/artifact/commons-codec/commons-codec -->
+        <commons.codec.version>1.23.0</commons.codec.version>
+        <!-- endregion -->
         <!-- region Source code info -->
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <maven.compiler.source>${java.version}</maven.compiler.source>
@@ -301,6 +308,18 @@
 
     <dependencyManagement>
         <dependencies>
+            <!-- region Transitive Dependencies CVEs -->
+            <dependency>
+                <groupId>org.codehaus.plexus</groupId>
+                <artifactId>plexus-utils</artifactId>
+                <version>${plexus.utils.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>commons-codec</groupId>
+                <artifactId>commons-codec</artifactId>
+                <version>${commons.codec.version}</version>
+            </dependency>
+            <!-- endregion -->
             <dependency>
                 <groupId>tools.jackson</groupId>
                 <artifactId>jackson-bom</artifactId>
