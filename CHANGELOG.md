@@ -1,5 +1,24 @@
 # Changelog
 
+## 2.2.5 - 2026-12-12
+
+### Patch
+
+Dependencies:
+
+- Bumped 'org.apache.maven:maven-core' to **3.10.3**
+- Bumped 'org.codehaus.mojo:build-helper-maven-plugin' to **3.9.0**
+- Bumped 'io.github.bsels:semantic-version-maven-plugin' to **1.8.3**
+- Bumped 'org.mockito:mockito-core' to **5.25.0**
+- Bumped 'org.codehaus.plexus:plexus-java' to **1.7.1**
+- Bumped 'org.codehaus.plexus:plexus-archiver' to **4.16.1**
+- Bumped 'org.openjfx:javafx-controls' to **25.0.5.1**
+
+CVE Transitive Dependencies Override:
+
+- Override 'org.codehaus.plexus:plexus-utils' to version **3.7.0**
+- Override 'commons-codec:commons-codec' to version **1.23.0**
+
 ## 2.2.4 - 2026-11-15
 
 ### Patch
