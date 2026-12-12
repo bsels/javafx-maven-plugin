@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
 
     <groupId>io.github.bsels</groupId>
@@ -88,6 +89,12 @@
         <!-- https://central.sonatype.com/artifact/org.openjfx/javafx-controls -->
         <javafx.version>25.0.5.1</javafx.version>
         <!--endregion-->
+        <!-- region dependency overrides CVEs -->
+        <!-- https://central.sonatype.com/artifact/org.codehaus.plexus/plexus-utils -->
+        <plexus.utils.version>3.7.0</plexus.utils.version>
+        <!-- https://central.sonatype.com/artifact/commons-codec/commons-codec -->
+        <commons.codec.version>1.23.0</commons.codec.version>
+        <!-- endregion -->
         <!-- region Source code info -->
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <maven.compiler.source>${java.version}</maven.compiler.source>
@@ -301,6 +308,18 @@
 
     <dependencyManagement>
         <dependencies>
+            <!-- region Dependencies CVEs -->
+            <dependency>
+                <groupId>org.codehaus.plexus</groupId>
+                <artifactId>plexus-utils</artifactId>
+                <version>${plexus.utils.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>commons-codec</groupId>
+                <artifactId>commons-codec</artifactId>
+                <version>${commons.codec.version}</version>
+            </dependency>
+            <!-- endregion -->
             <dependency>
                 <groupId>tools.jackson</groupId>
                 <artifactId>jackson-bom</artifactId>
