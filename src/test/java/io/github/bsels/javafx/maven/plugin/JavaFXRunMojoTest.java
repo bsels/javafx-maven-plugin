@@ -438,6 +438,58 @@ class JavaFXRunMojoTest {
             }
         }
 
+        /// Verifies that a non-JavaFX module path does not add an empty `--add-modules` option.
+        ///
+        /// @throws InvocationTargetException If reflective invocation of the run command fails
+        /// @throws IllegalAccessException   If the run command cannot be invoked
+        @Test
+        void testGetJavaRunCommandWithoutJavaFxModulesOmitsAddModules()
+                throws InvocationTargetException, IllegalAccessException {
+            String originalJavaHome = System.getProperty("java.home");
+            try (MockedStatic<Files> files = Mockito.mockStatic(Files.class);
+                 MockedStatic<Os> osMock = Mockito.mockStatic(Os.class)) {
+                mockStatic(files, osMock);
+                classUnderTest.executable = "java";
+                classUnderTest.modulePathElements = List.of("dependency.jar");
+                classUnderTest.pathElements = Map.of(
+                        "dependency.jar", JavaModuleDescriptor.newModule("com.example.dependency").build()
+                );
+                classUnderTest.classPathElements = List.of("classes");
+                classUnderTest.mainClass = "com.example.Main";
+
+                @SuppressWarnings("unchecked")
+                List<String> result = (List<String>) getJavaRunCommand.invoke(classUnderTest);
+
+                assertThat(result).containsExactly(
+                        "java",
+                        ENABLE_NATIVE_ACCESS_JAVAFX,
+                        "--module-path",
+                        "dependency.jar",
+                        "--classpath",
+                        "classes",
+                        "com.example.Main"
+                );
+            } finally {
+                if (originalJavaHome == null) {
+                    System.clearProperty("java.home");
+                } else {
+                    System.setProperty("java.home", originalJavaHome);
+                }
+            }
+        }
+
+        /// Verifies that null and already module-qualified main classes remain unchanged.
+        @Test
+        void testCreateModuleMainClassPreservesNullAndQualifiedClasses() {
+            classUnderTest.moduleDescriptor = JavaModuleDescriptor.newModule("com.example.module").build();
+
+            classUnderTest.mainClass = null;
+            assertThat(classUnderTest.createModuleMainClass()).isNull();
+
+            classUnderTest.mainClass = "other.module/com.example.Main";
+            assertThat(classUnderTest.createModuleMainClass()).isEqualTo("other.module/com.example.Main");
+        }
+
         @Test
         void testGetJavaRunCommandWithAdditionalBinaries() throws InvocationTargetException, IllegalAccessException {
             String originalJavaHome = System.getProperty("java.home");

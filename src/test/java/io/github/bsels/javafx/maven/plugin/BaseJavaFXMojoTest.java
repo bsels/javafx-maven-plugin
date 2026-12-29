@@ -228,19 +228,26 @@ class BaseJavaFXMojoTest {
 
                 Path javafxPath = Path.of("modules", "javafx-graphics.jar");
                 Path otherModulePath = Path.of("modules", "automatic-dependency.jar");
+                Path emptyStateModulePath = Path.of("modules", "javafx-empty.jar");
+                Path unresolvedModulePath = Path.of("modules", "unresolved.jar");
                 JavaModuleDescriptor javafxDescriptor = JavaModuleDescriptor.newModule("javafx.graphics").build();
                 JavaModuleDescriptor otherDescriptor = JavaModuleDescriptor.newModule("com.example.dependency").build();
+                JavaModuleDescriptor emptyStateDescriptor = JavaModuleDescriptor.newModule("javafx.Empty").build();
                 ResolvePathsResult<Path> result = Mockito.mock(ResolvePathsResult.class);
-                Mockito.when(result.getPathElements()).thenReturn(Map.of(
-                        javafxPath, javafxDescriptor,
-                        otherModulePath, otherDescriptor
-                ));
+                Map<Path, JavaModuleDescriptor> resolvedPathElements = new HashMap<>();
+                resolvedPathElements.put(javafxPath, javafxDescriptor);
+                resolvedPathElements.put(otherModulePath, otherDescriptor);
+                resolvedPathElements.put(emptyStateModulePath, emptyStateDescriptor);
+                resolvedPathElements.put(unresolvedModulePath, null);
+                Mockito.when(result.getPathElements()).thenReturn(resolvedPathElements);
                 Mockito.when(result.getPathExceptions()).thenReturn(Map.of());
                 Mockito.when(result.getMainModuleDescriptor()).thenReturn(null);
                 Mockito.when(result.getClasspathElements()).thenReturn(List.of(Path.of("classes")));
                 Mockito.when(result.getModulepathElements()).thenReturn(Map.of(
                         javafxPath, ModuleNameSource.MODULEDESCRIPTOR,
-                        otherModulePath, ModuleNameSource.FILENAME
+                        otherModulePath, ModuleNameSource.FILENAME,
+                        emptyStateModulePath, ModuleNameSource.MODULEDESCRIPTOR,
+                        unresolvedModulePath, ModuleNameSource.FILENAME
                 ));
                 Mockito.<ResolvePathsResult<Path>>when(
                         locationManagerMock.resolvePaths(Mockito.<ResolvePathsRequest<Path>>any())
@@ -250,7 +257,12 @@ class BaseJavaFXMojoTest {
 
                 assertThat(classUnderTest.modulePathElements).containsExactly(javafxPath.toString());
                 assertThat(classUnderTest.classPathElements)
-                        .containsExactly(Path.of("classes").toString(), otherModulePath.toString());
+                        .containsExactlyInAnyOrder(
+                                Path.of("classes").toString(),
+                                otherModulePath.toString(),
+                                emptyStateModulePath.toString(),
+                                unresolvedModulePath.toString()
+                        );
                 assertThat(classUnderTest.createAddModulesString()).isEqualTo("javafx.graphics");
             } finally {
                 Files.deleteIfExists(tempOut);
