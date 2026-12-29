@@ -558,6 +558,7 @@ class JavaFXJlinkMojoTest {
                 classUnderTest.options = List.of("-Xmx512m");
                 classUnderTest.commandlineArgs = "-Dkey=value";
                 classUnderTest.launcher = "launcher";
+                classUnderTest.moduleDescriptor = createMockModuleDescriptor("com.example.app");
 
                 // Act
                 patchLauncherScriptsMethod.invoke(classUnderTest);
@@ -598,6 +599,7 @@ class JavaFXJlinkMojoTest {
                 classUnderTest.options = List.of("-Xmx256m");
                 classUnderTest.commandlineArgs = "-Dproperty=value";
                 classUnderTest.launcher = "launcher";
+                classUnderTest.moduleDescriptor = createMockModuleDescriptor("com.example.app");
 
                 // Act
                 patchLauncherScriptsMethod.invoke(classUnderTest);
@@ -669,20 +671,84 @@ class JavaFXJlinkMojoTest {
         }
 
         @Test
-        void testGetJLinkCommand_MissingModuleDescriptor_ThrowsException() {
+        void testGetJLinkCommand_WithoutJavafxModules_ThrowsException() {
             // Arrange
             classUnderTest.buildDirectory = Paths.get("target");
             classUnderTest.jlinkImageName = "image";
             classUnderTest.jlinkExecutable = "jlink";
             classUnderTest.modulePathElements = List.of("module1.jar");
             classUnderTest.moduleDescriptor = null;
+            classUnderTest.pathElements = java.util.Map.of();
 
             // Act & Assert
             assertThatThrownBy(() -> getJLinkCommandMethod.invoke(classUnderTest))
                     .isInstanceOf(InvocationTargetException.class)
                     .cause()
                     .isInstanceOf(MojoExecutionException.class)
-                    .hasMessage("jlink requires a module descriptor");
+                    .hasMessage("No JavaFX modules were found to link");
+        }
+
+        /// Verifies classpath applications link only the JavaFX modules and use a script launcher.
+        @Test
+        void classpathApplicationLinksJavafxModulesAndUsesImageRelativeLauncher() throws Exception {
+            Path temporaryDirectory = Files.createTempDirectory("javafx-jlink-classpath-test");
+            try {
+                Path buildDirectory = temporaryDirectory.resolve("build with spaces");
+                Path imageDirectory = buildDirectory.resolve("image");
+                Path classes = temporaryDirectory.resolve("classes");
+                Path packageDirectory = classes.resolve("com/example");
+                Files.createDirectories(packageDirectory);
+                Files.writeString(packageDirectory.resolve("App.class"), "application classes");
+
+                Path dependencyA = temporaryDirectory.resolve("dependency-a/same-name.jar");
+                Path dependencyB = temporaryDirectory.resolve("dependency-b/same-name.jar");
+                Files.createDirectories(dependencyA.getParent());
+                Files.createDirectories(dependencyB.getParent());
+                Files.writeString(dependencyA, "dependency a");
+                Files.writeString(dependencyB, "dependency b");
+
+                classUnderTest.buildDirectory = buildDirectory;
+                classUnderTest.jlinkImageName = "image";
+                classUnderTest.jlinkExecutable = "jlink";
+                classUnderTest.modulePathElements = List.of("javafx-controls.jar");
+                classUnderTest.pathElements = java.util.Map.of(
+                        "javafx-controls.jar", createMockModuleDescriptor("javafx.controls")
+                );
+                classUnderTest.moduleDescriptor = null;
+                classUnderTest.classPathElements = List.of(classes.toString(), dependencyA.toString(), dependencyB.toString());
+                classUnderTest.mainClass = "com.example.App";
+                classUnderTest.launcher = "application";
+                classUnderTest.options = List.of("-Dexample.option=value");
+                classUnderTest.commandlineArgs = "--configured";
+
+                @SuppressWarnings("unchecked")
+                List<String> command = (List<String>) getJLinkCommandMethod.invoke(classUnderTest);
+                assertThat(command).containsSequence("--module-path", "javafx-controls.jar", "--add-modules", "javafx.controls");
+                assertThat(command).doesNotContain("--launcher");
+
+                Method copyClasspathElementsToImageMethod = JavaFXJlinkMojo.class
+                        .getDeclaredMethod("copyClasspathElementsToImage");
+                copyClasspathElementsToImageMethod.setAccessible(true);
+                copyClasspathElementsToImageMethod.invoke(classUnderTest);
+                patchLauncherScriptsMethod.invoke(classUnderTest);
+
+                assertThat(imageDirectory.resolve("app/classpath/entry-000/com/example/App.class"))
+                        .hasContent("application classes");
+                assertThat(imageDirectory.resolve("app/classpath/entry-001/same-name.jar"))
+                        .hasContent("dependency a");
+                assertThat(imageDirectory.resolve("app/classpath/entry-002/same-name.jar"))
+                        .hasContent("dependency b");
+
+                String launcherScript = Files.readString(imageDirectory.resolve("bin/application"));
+                assertThat(launcherScript)
+                        .contains("--add-modules 'javafx.controls'")
+                        .contains("--class-path \"$DIR/../app/classpath/entry-000:$DIR/../app/classpath/entry-001/same-name.jar:$DIR/../app/classpath/entry-002/same-name.jar\"")
+                        .contains("-Dexample.option=value")
+                        .contains("'com.example.App' --configured \"$@\"")
+                        .doesNotContain(buildDirectory.toString());
+            } finally {
+                deleteFolder(temporaryDirectory);
+            }
         }
 
         @ParameterizedTest
@@ -715,6 +781,7 @@ class JavaFXJlinkMojoTest {
             classUnderTest.jlinkImageName = "image";
             classUnderTest.jlinkExecutable = "jlink";
             classUnderTest.compress = "invalid-compression";
+            classUnderTest.moduleDescriptor = createMockModuleDescriptor("com.example.app");
 
             // Act & Assert
             assertThatThrownBy(() -> getJLinkCommandMethod.invoke(classUnderTest))
@@ -826,6 +893,7 @@ class JavaFXJlinkMojoTest {
                 classUnderTest.jlinkImageName = "image";
                 classUnderTest.jlinkExecutable = "jlink";
                 classUnderTest.modulePathElements = List.of();
+                classUnderTest.moduleDescriptor = createMockModuleDescriptor("com.example.app");
 
                 // Act
                 @SuppressWarnings("unchecked")

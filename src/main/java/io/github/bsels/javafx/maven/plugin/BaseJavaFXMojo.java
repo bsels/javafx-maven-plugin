@@ -234,7 +234,7 @@ public abstract sealed class BaseJavaFXMojo extends AbstractMojo permits JavaFXJ
     ///
     /// This method performs the following steps:
     /// 1. Verifies the existence of the project output directory.
-    /// 2. Scans the output directory for a `module-info.class` file to identify the main module.
+    /// 2. Scans the output directory for an optional `module-info.class` file to identify the main module.
     /// 3. Collects all project dependencies (artifacts, system dependencies, and output directories).
     /// 4. Resolves the paths for these dependencies using the [LocationManager],
     ///    distinguishing between module path and classpath elements based on the main module's descriptor.
@@ -242,7 +242,7 @@ public abstract sealed class BaseJavaFXMojo extends AbstractMojo permits JavaFXJ
     /// 6. Logs warnings for any path resolution exceptions or filename-based automatic modules.
     ///
     /// @param jdkHome The path to the JDK home directory, used for resolving system modules. Can be `null`.
-    /// @throws MojoExecutionException If the output directory or `module-info.class` is missing, or if path resolution fails.
+    /// @throws MojoExecutionException If the output directory is missing or path resolution fails.
     protected final void init(Path jdkHome) throws MojoExecutionException {
         getLog().info("Initializing JavaFX plugin...");
         getLog().info("Project: " + project);
@@ -254,14 +254,11 @@ public abstract sealed class BaseJavaFXMojo extends AbstractMojo permits JavaFXJ
             throw new MojoExecutionException("Error: Output directory does not exist");
         }
 
-        Path moduleDescriptorPath;
+        Optional<Path> moduleDescriptorPath;
         try (Stream<Path> files = Files.walk(Path.of(outputDirectory))) {
             moduleDescriptorPath = files.filter(Files::isRegularFile)
                     .filter(MODULE_INFO_FILTER)
-                    .findFirst()
-                    .orElseThrow(
-                            () -> new MojoExecutionException("Error: module-info.class file is required")
-                    );
+                    .findFirst();
         } catch (IOException e) {
             throw new MojoExecutionException("Error: Output directory does not exist", e);
         }
@@ -272,7 +269,7 @@ public abstract sealed class BaseJavaFXMojo extends AbstractMojo permits JavaFXJ
         getLog().info("Resolving paths...");
         getLog().info("Module descriptor path: " + moduleDescriptorPath);
 
-        pathsToResolve.setMainModuleDescriptor(moduleDescriptorPath);
+        moduleDescriptorPath.ifPresent(pathsToResolve::setMainModuleDescriptor);
         if (jdkHome != null) {
             pathsToResolve.setJdkHome(jdkHome);
         }
@@ -287,6 +284,7 @@ public abstract sealed class BaseJavaFXMojo extends AbstractMojo permits JavaFXJ
         pathElements = resolvePathsResult.getPathElements()
                 .entrySet()
                 .stream()
+                .filter(entry -> entry.getValue() != null)
                 .collect(Collectors.toMap(
                         entry -> entry.getKey().toString(),
                         Map.Entry::getValue
@@ -329,8 +327,18 @@ public abstract sealed class BaseJavaFXMojo extends AbstractMojo permits JavaFXJ
                 .map(Path::toString)
                 .collect(Collectors.toCollection(ArrayList::new));
 
-        modulePathElements.addAll(classPathElements);
-        classPathElements.clear();
+        if (moduleDescriptor == null) {
+            List<String> javaFxModulePathElements = pathElements.keySet().stream()
+                    .filter(this::isJavaFxModule)
+                    .map(String::toString)
+                    .toList();
+            List<String> otherModulePathElements = modulePathElements.stream()
+                    .filter(Predicate.not(this::isJavaFxModule))
+                    .toList();
+            classPathElements.addAll(otherModulePathElements);
+            classPathElements.removeAll(javaFxModulePathElements);
+            modulePathElements = new ArrayList<>(javaFxModulePathElements);
+        }
 
         getLog().info("JavaFX plugin initialized successfully.");
         getLog().debug("Classpath elements: " + String.join(", ", classPathElements));
@@ -366,6 +374,17 @@ public abstract sealed class BaseJavaFXMojo extends AbstractMojo permits JavaFXJ
         return Stream.concat(outputDirectoryStream, Stream.concat(dependencyPathStream, artifactsPathStream))
                 .distinct()
                 .toList();
+    }
+
+    /// Checks whether a resolved path represents a JavaFX module.
+    ///
+    /// @param path The resolved path to inspect
+    /// @return `true` if the path has a non-empty module descriptor whose name starts with `javafx`
+    private boolean isJavaFxModule(String path) {
+        return Optional.ofNullable(pathElements.get(path))
+                .map(JavaModuleDescriptor::name)
+                .filter(module -> module.startsWith(JAVAFX_PREFIX) && !module.endsWith(EMPTY))
+                .isPresent();
     }
 
     /// Compares two Maven artifacts to determine their relative order in the dependency list.
@@ -472,20 +491,30 @@ public abstract sealed class BaseJavaFXMojo extends AbstractMojo permits JavaFXJ
     /// Constructs a string suitable for the `--add-modules` JVM option.
     ///
     /// If a main `moduleDescriptor` is available, its name is returned.
-    /// Otherwise, it scans all resolved `pathElements` and collects the names of modules that start with the `javafx`
-    /// prefix and do not have an "Empty" state.
+    /// Otherwise, it scans the module path and collects JavaFX module names, excluding entries with an "Empty" state.
     ///
     /// @return A comma-separated string of module names to be added at runtime
     protected final String createAddModulesString() {
         if (moduleDescriptor != null) {
             return moduleDescriptor.name();
         }
-        return pathElements.values()
-                .stream()
+        return modulePathElements.stream()
+                .map(pathElements::get)
                 .filter(Objects::nonNull)
                 .map(JavaModuleDescriptor::name)
                 .filter(Objects::nonNull)
                 .filter(module -> module.startsWith(JAVAFX_PREFIX) && !module.endsWith(EMPTY))
+                .distinct()
                 .collect(Collectors.joining(","));
+    }
+
+    /// Creates a module-qualified main class for the configured project entry point.
+    ///
+    /// @return The existing module-qualified main class, or the project module and configured class
+    protected final String createModuleMainClass() {
+        if (mainClass == null || mainClass.contains("/")) {
+            return mainClass;
+        }
+        return moduleDescriptor.name() + "/" + mainClass;
     }
 }

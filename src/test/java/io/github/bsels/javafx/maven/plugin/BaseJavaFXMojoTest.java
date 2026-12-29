@@ -10,6 +10,7 @@ import org.apache.maven.toolchain.ToolchainManager;
 import org.codehaus.plexus.languages.java.jpms.JavaModuleDescriptor;
 import org.codehaus.plexus.languages.java.jpms.LocationManager;
 import org.codehaus.plexus.languages.java.jpms.ModuleNameSource;
+import org.codehaus.plexus.languages.java.jpms.ResolvePathsRequest;
 import org.codehaus.plexus.languages.java.jpms.ResolvePathsResult;
 import org.codehaus.plexus.util.Os;
 import org.junit.jupiter.api.BeforeEach;
@@ -119,7 +120,7 @@ class BaseJavaFXMojoTest {
         }
 
         @Test
-        void whenModuleInfoMissing_throws() throws Exception {
+        void whenModuleInfoMissing_resolvesClasspathApplication() throws Exception {
             classUnderTest.project = projectMock;
 
             Path tempOut = Files.createTempDirectory("init-test-out");
@@ -127,10 +128,24 @@ class BaseJavaFXMojoTest {
                 Build build = new Build();
                 build.setOutputDirectory(tempOut.toString());
                 Mockito.when(projectMock.getBuild()).thenReturn(build);
+                Mockito.when(projectMock.getDependencies()).thenReturn(List.of());
+                Mockito.when(projectMock.getArtifacts()).thenReturn(Set.of());
 
-                assertThatExceptionOfType(MojoExecutionException.class)
-                        .isThrownBy(() -> classUnderTest.init(null))
-                        .withMessage("Error: module-info.class file is required");
+                ResolvePathsResult<Path> result = Mockito.mock(ResolvePathsResult.class);
+                Mockito.when(result.getPathElements()).thenReturn(Map.of());
+                Mockito.when(result.getPathExceptions()).thenReturn(Map.of());
+                Mockito.when(result.getMainModuleDescriptor()).thenReturn(null);
+                Mockito.when(result.getClasspathElements()).thenReturn(List.of());
+                Mockito.when(result.getModulepathElements()).thenReturn(Map.of());
+                Mockito.<ResolvePathsResult<Path>>when(
+                        locationManagerMock.resolvePaths(Mockito.<ResolvePathsRequest<Path>>any())
+                ).thenReturn(result);
+
+                classUnderTest.init(null);
+
+                assertThat(classUnderTest.moduleDescriptor).isNull();
+                assertThat(classUnderTest.modulePathElements).isEmpty();
+                assertThat(classUnderTest.classPathElements).isEmpty();
             } finally {
                 Files.deleteIfExists(tempOut);
             }
@@ -138,7 +153,7 @@ class BaseJavaFXMojoTest {
 
         @Test
         @SuppressWarnings("unchecked")
-        void success_populatesFields_andMergesModuleAndClassPaths_andRespectsJdkHome() throws Exception {
+        void success_populatesResolverPathsWithoutMerging_andRespectsJdkHome() throws Exception {
             classUnderTest.project = projectMock;
 
             // Maak output dir met module-info.class
@@ -169,7 +184,9 @@ class BaseJavaFXMojoTest {
                 Mockito.when(result.getClasspathElements()).thenReturn(classpath);
                 Mockito.when(result.getModulepathElements()).thenReturn(modulepath);
 
-                Mockito.when(locationManagerMock.resolvePaths(Mockito.any())).thenReturn(result);
+                Mockito.<ResolvePathsResult<Path>>when(
+                        locationManagerMock.resolvePaths(Mockito.<ResolvePathsRequest<Path>>any())
+                ).thenReturn(result);
 
                 Path jdkHome = Path.of("fake", "jdk", "home");
                 classUnderTest.init(jdkHome);
@@ -177,16 +194,12 @@ class BaseJavaFXMojoTest {
                 // Velden gecontroleerd
                 assertThat(classUnderTest.moduleDescriptor).isSameAs(mainDesc);
 
-                // classPathElements leeg na merge
-                assertThat(classUnderTest.classPathElements).isEmpty();
+                assertThat(classUnderTest.classPathElements)
+                        .containsExactly(Path.of("cp", "a").toString(), Path.of("cp", "b").toString());
 
-                // modulePathElements bevat module- en classpath-items
+                // Module and class path entries remain in the resolver-selected partitions for modular apps.
                 assertThat(classUnderTest.modulePathElements)
-                        .containsExactlyInAnyOrder(
-                                Path.of("mp", "x").toString(),
-                                Path.of("cp", "a").toString(),
-                                Path.of("cp", "b").toString()
-                        );
+                        .containsExactly(Path.of("mp", "x").toString());
 
                 // pathElements key is String (pad.toString) met dezelfde descriptor
                 assertThat(classUnderTest.pathElements)
@@ -198,6 +211,48 @@ class BaseJavaFXMojoTest {
             } finally {
                 // Cleanup
                 Files.deleteIfExists(moduleInfo);
+                Files.deleteIfExists(tempOut);
+            }
+        }
+
+        @Test
+        void classpathApplicationKeepsJavafxModulesAndMovesOtherModulesToClasspath() throws Exception {
+            classUnderTest.project = projectMock;
+            Path tempOut = Files.createTempDirectory("init-classpath-test-out");
+            try {
+                Build build = new Build();
+                build.setOutputDirectory(tempOut.toString());
+                Mockito.when(projectMock.getBuild()).thenReturn(build);
+                Mockito.when(projectMock.getDependencies()).thenReturn(List.of());
+                Mockito.when(projectMock.getArtifacts()).thenReturn(Set.of());
+
+                Path javafxPath = Path.of("modules", "javafx-graphics.jar");
+                Path otherModulePath = Path.of("modules", "automatic-dependency.jar");
+                JavaModuleDescriptor javafxDescriptor = JavaModuleDescriptor.newModule("javafx.graphics").build();
+                JavaModuleDescriptor otherDescriptor = JavaModuleDescriptor.newModule("com.example.dependency").build();
+                ResolvePathsResult<Path> result = Mockito.mock(ResolvePathsResult.class);
+                Mockito.when(result.getPathElements()).thenReturn(Map.of(
+                        javafxPath, javafxDescriptor,
+                        otherModulePath, otherDescriptor
+                ));
+                Mockito.when(result.getPathExceptions()).thenReturn(Map.of());
+                Mockito.when(result.getMainModuleDescriptor()).thenReturn(null);
+                Mockito.when(result.getClasspathElements()).thenReturn(List.of(Path.of("classes")));
+                Mockito.when(result.getModulepathElements()).thenReturn(Map.of(
+                        javafxPath, ModuleNameSource.MODULEDESCRIPTOR,
+                        otherModulePath, ModuleNameSource.FILENAME
+                ));
+                Mockito.<ResolvePathsResult<Path>>when(
+                        locationManagerMock.resolvePaths(Mockito.<ResolvePathsRequest<Path>>any())
+                ).thenReturn(result);
+
+                classUnderTest.init(null);
+
+                assertThat(classUnderTest.modulePathElements).containsExactly(javafxPath.toString());
+                assertThat(classUnderTest.classPathElements)
+                        .containsExactly(Path.of("classes").toString(), otherModulePath.toString());
+                assertThat(classUnderTest.createAddModulesString()).isEqualTo("javafx.graphics");
+            } finally {
                 Files.deleteIfExists(tempOut);
             }
         }
@@ -406,6 +461,7 @@ class BaseJavaFXMojoTest {
 
             // Set pathElements
             classUnderTest.pathElements = pathElements;
+            classUnderTest.modulePathElements = List.of("path1", "path2", "path3", "path4");
 
             // Act
             String result = classUnderTest.createAddModulesString();
@@ -421,6 +477,7 @@ class BaseJavaFXMojoTest {
 
             // Set empty values
             classUnderTest.moduleDescriptor = null;
+            classUnderTest.modulePathElements = List.of();
             classUnderTest.pathElements = new HashMap<>();
 
             // Act

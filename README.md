@@ -27,9 +27,13 @@ rapidly (`run`), and finally produce a lean, portable executable bundle (`jlink`
 - **Java version**: The codebase must be compiled and run on **Java 25 or later**.
   This ensures access to the latest language features, module system improvements, and the `jlink` tool enhancements
   introduced in recent JDK releases.
-- **Modular architecture**: The application is built as a **Java module** (using `module-info.java`).
-  All source files, libraries, and resources must be declared in explicit modules, allowing the JDK to enforce strong
-  encapsulation and reliable configuration at compile time and run‑time.
+- **Application layout**: The `run` and `jlink` goals support both modular applications (with `module-info.java`) and
+  classpath applications (without it). For classpath applications, JavaFX modules stay on the module path while
+  application classes and ordinary dependencies use the classpath.
+- **Classpath runtime images**: `jlink` cannot link automatic or unnamed modules. For classpath applications, the plugin
+  links the JavaFX and Java SE modules, then copies the application output and ordinary dependencies into the image's
+  `app/classpath` directory and creates a relocatable launcher. Dependencies with duplicate file names are kept in
+  separate image entries.
 - **FXML handling**:
     - All **FXML files** reference **classes that are part of the compiled classpath** (i.e., they must already be
       compiled into the module), or that can be compiled without the source code that needs to be generated
@@ -234,6 +238,11 @@ The **`jlink`** goal creates a custom, minimal Java runtime image that contains 
 application.
 It leverages the JDK’s `jlink` tool and adds JavaFX‑specific handling (native access, launcher scripts, additional
 binaries, logging configuration, optional ZIP packaging, etc.).
+
+Both modular and classpath applications are supported. In classpath mode, JavaFX and Java SE modules are linked into the
+runtime image, while the application classes and non-modular dependencies are copied under `app/classpath` and listed
+in a relocatable launcher. Automatic modules are not linked by `jlink`; keep such dependencies on the application
+classpath. The launcher uses separate image entries for dependencies that share the same filename.
 
 ### When to Use It
 

@@ -314,7 +314,7 @@ class JavaFXRunMojoTest {
                 classUnderTest.mainClass = "com.example.Main";
                 classUnderTest.moduleDescriptor = null;
                 classUnderTest.pathElements = Map.of(
-                        "key-ignored", JavaModuleDescriptor.newModule("javafx.testing").build()
+                        "module-path1", JavaModuleDescriptor.newModule("javafx.testing").build()
                 );
 
                 // Act
@@ -427,7 +427,7 @@ class JavaFXRunMojoTest {
                                 "java",
                                 ENABLE_NATIVE_ACCESS_JAVAFX,
                                 "--module",
-                                "com.example.Main"
+                                "test.module/com.example.Main"
                         );
             } finally {
                 if (originalJavaHome == null) {
