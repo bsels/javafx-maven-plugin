@@ -338,6 +338,9 @@ public abstract sealed class BaseJavaFXMojo extends AbstractMojo permits JavaFXJ
             classPathElements.addAll(otherModulePathElements);
             classPathElements.removeAll(javaFxModulePathElements);
             modulePathElements = new ArrayList<>(javaFxModulePathElements);
+        } else {
+            modulePathElements.addAll(classPathElements);
+            classPathElements.clear();
         }
 
         getLog().info("JavaFX plugin initialized successfully.");

@@ -153,7 +153,7 @@ class BaseJavaFXMojoTest {
 
         @Test
         @SuppressWarnings("unchecked")
-        void success_populatesResolverPathsWithoutMerging_andRespectsJdkHome() throws Exception {
+        void success_mergesResolverClasspathIntoModulePath_andRespectsJdkHome() throws Exception {
             classUnderTest.project = projectMock;
 
             // Maak output dir met module-info.class
@@ -191,21 +191,19 @@ class BaseJavaFXMojoTest {
                 Path jdkHome = Path.of("fake", "jdk", "home");
                 classUnderTest.init(jdkHome);
 
-                // Velden gecontroleerd
                 assertThat(classUnderTest.moduleDescriptor).isSameAs(mainDesc);
 
-                assertThat(classUnderTest.classPathElements)
-                        .containsExactly(Path.of("cp", "a").toString(), Path.of("cp", "b").toString());
-
-                // Module and class path entries remain in the resolver-selected partitions for modular apps.
                 assertThat(classUnderTest.modulePathElements)
-                        .containsExactly(Path.of("mp", "x").toString());
+                        .containsExactly(
+                                Path.of("mp", "x").toString(),
+                                Path.of("cp", "a").toString(),
+                                Path.of("cp", "b").toString()
+                        );
+                assertThat(classUnderTest.classPathElements).isEmpty();
 
-                // pathElements key is String (pad.toString) met dezelfde descriptor
                 assertThat(classUnderTest.pathElements)
                         .containsEntry(Path.of("lib", "m1.jar").toString(), peDesc);
 
-                // Verify dat resolvePaths is aangeroepen
                 Mockito.verify(locationManagerMock, Mockito.times(1))
                         .resolvePaths(Mockito.any());
             } finally {

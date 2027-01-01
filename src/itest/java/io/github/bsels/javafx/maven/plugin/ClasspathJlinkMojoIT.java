@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
 import javax.tools.ToolProvider;
+import java.io.File;
 import java.io.IOException;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
@@ -33,7 +34,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-/// End-to-end verification for jlink images hosting non-modular applications.
+/// End-to-end verification for jlink images hosting modular and non-modular applications.
 ///
 /// This test uses the real Plexus path resolver, `jlink`, and the generated image's Java launcher.
 class ClasspathJlinkMojoIT {
@@ -120,8 +121,8 @@ class ClasspathJlinkMojoIT {
         mojo.jlinkExecutable = jlink.toString();
         mojo.jmodsPath = jdkHome.resolve("jmods").toString();
         mojo.jlinkImageName = "image";
-        mojo.launcher = "sample";
-        mojo.mainClass = "example.App";
+        mojo.launcher = "csv-visualizer";
+        mojo.mainClass = "example.module/example.App";
         mojo.options = List.of("-Dfixture.option=present");
         mojo.commandlineArgs = "configured";
 
@@ -147,7 +148,7 @@ class ClasspathJlinkMojoIT {
         Path relocatedImage = temporaryDirectory.resolve("relocated image");
         Files.move(image, relocatedImage, StandardCopyOption.REPLACE_EXISTING);
 
-        Path launcher = relocatedImage.resolve("bin").resolve(isWindows() ? "sample.bat" : "sample");
+        Path launcher = relocatedImage.resolve("bin").resolve(isWindows() ? "csv-visualizer.bat" : "csv-visualizer");
         Process process = new ProcessBuilder(launcher.toString(), "forwarded argument")
                 .directory(relocatedImage.toFile())
                 .redirectErrorStream(true)
@@ -159,6 +160,107 @@ class ClasspathJlinkMojoIT {
             assertThat(output).contains(
                     "resolved-from-classpath|javafx.controls|present|configured,forwarded argument"
             );
+        } finally {
+            if (process.isAlive()) {
+                process.destroyForcibly();
+            }
+        }
+    }
+
+    /// Verifies that a modular image uses a native launcher without copied classpath output.
+    ///
+    /// @throws Exception If compilation, linking, or application execution fails
+    @Test
+    @Timeout(value = 120, unit = TimeUnit.SECONDS)
+    void createsModularImageWithNativeLauncher() throws Exception {
+        Assumptions.assumeFalse(isWindows(), "This integration test invokes the generated POSIX launcher");
+        Path applicationClasses = temporaryDirectory.resolve("modular-application-classes");
+        Files.createDirectories(applicationClasses);
+
+        Path moduleInfoSource = writeSource(
+                "modular-application-source/module-info.java",
+                """
+                        module example.modular {
+                            requires javafx.controls;
+                        }
+                        """
+        );
+        Path applicationSource = writeSource(
+                "modular-application-source/example/App.java",
+                """
+                        package example;
+
+                        import javafx.scene.control.Button;
+
+                        public final class App {
+                            public static void main(String[] args) {
+                                System.out.printf(
+                                        "%s|%s|%s|%s",
+                                        App.class.getModule().getName(),
+                                        Button.class.getModule().getName(),
+                                        System.getProperty("fixture.option"),
+                                        String.join(",", args)
+                                );
+                            }
+                        }
+                        """
+        );
+        List<Path> javafxModules = List.of(
+                moduleJar(Control.class),
+                moduleJar(Scene.class),
+                moduleJar(Observable.class)
+        );
+        compileModularApplication(applicationClasses, javafxModules, moduleInfoSource, applicationSource);
+
+        MavenProject project = mock(MavenProject.class);
+        Build build = new Build();
+        build.setOutputDirectory(applicationClasses.toString());
+        when(project.getBuild()).thenReturn(build);
+        when(project.getDependencies()).thenReturn(List.of());
+        Set<Artifact> artifacts = Set.of(
+                artifact("javafx-controls", moduleJar(Control.class)),
+                artifact("javafx-graphics", moduleJar(Scene.class)),
+                artifact("javafx-base", moduleJar(Observable.class))
+        );
+        when(project.getArtifacts()).thenReturn(artifacts);
+
+        Path jdkHome = Path.of(System.getProperty("java.home"));
+        Path jlink = jdkHome.resolve("bin").resolve(isWindows() ? "jlink.exe" : "jlink");
+        Path buildDirectory = temporaryDirectory.resolve("modular-build-directory");
+
+        JavaFXJlinkMojo mojo = new JavaFXJlinkMojo(new LocationManager(), null, mock(Archiver.class));
+        mojo.setLog(new DefaultLog(new ConsoleLogger()));
+        mojo.project = project;
+        mojo.baseDirectory = temporaryDirectory;
+        mojo.workingDirectory = temporaryDirectory;
+        mojo.buildDirectory = buildDirectory;
+        mojo.jlinkExecutable = jlink.toString();
+        mojo.jmodsPath = jdkHome.resolve("jmods").toString();
+        mojo.jlinkImageName = "modular-image";
+        mojo.launcher = "sample";
+        mojo.mainClass = "example.App";
+        mojo.options = List.of("-Dfixture.option=present");
+
+        mojo.execute();
+
+        assertThat(mojo.moduleDescriptor).isNotNull();
+        assertThat(mojo.classPathElements).isEmpty();
+        Path image = buildDirectory.resolve("modular-image");
+        assertThat(image.resolve("app/classpath")).doesNotExist();
+        Path launcher = image.resolve("bin/sample");
+        assertThat(launcher).isRegularFile();
+
+        Process process = new ProcessBuilder(launcher.toString(), "forwarded argument")
+                .directory(image.toFile())
+                .redirectErrorStream(true)
+                .start();
+        try {
+            assertThat(process.waitFor(60, TimeUnit.SECONDS)).isTrue();
+            String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            assertThat(process.exitValue())
+                    .withFailMessage("Modular launcher failed with output: %s", output)
+                    .isZero();
+            assertThat(output).contains("example.modular|javafx.controls|present|forwarded argument");
         } finally {
             if (process.isAlive()) {
                 process.destroyForcibly();
@@ -194,6 +296,28 @@ class ClasspathJlinkMojoIT {
         arguments.add(sourceFile.toString());
         assertThat(compiler.run(null, null, null, arguments.toArray(String[]::new)))
                 .as("Java source compilation")
+                .isZero();
+    }
+
+    /// Compiles a modular application against the supplied module path.
+    ///
+    /// @param outputDirectory The destination for compiled classes
+    /// @param modulePath      The modules required during compilation
+    /// @param sourceFiles     The module descriptor and application sources
+    private void compileModularApplication(Path outputDirectory, List<Path> modulePath, Path... sourceFiles) {
+        var compiler = ToolProvider.getSystemJavaCompiler();
+        assertThat(compiler).as("A full JDK is required for the integration test").isNotNull();
+        List<String> arguments = new java.util.ArrayList<>(List.of(
+                "--module-path",
+                String.join(File.pathSeparator, modulePath.stream().map(Path::toString).toList()),
+                "-d",
+                outputDirectory.toString()
+        ));
+        for (Path sourceFile : sourceFiles) {
+            arguments.add(sourceFile.toString());
+        }
+        assertThat(compiler.run(null, null, null, arguments.toArray(String[]::new)))
+                .as("Modular Java source compilation")
                 .isZero();
     }
 

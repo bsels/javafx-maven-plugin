@@ -1112,6 +1112,78 @@ class JavaFXJlinkMojoTest {
                     .hasMessage("JavaFX main class is required to create a launcher");
         }
 
+        /// Verifies that a configured POSIX classpath launcher strips a module prefix from the main class.
+        ///
+        /// @throws Exception If temporary files or reflective launcher generation fail
+        @Test
+        void patchLauncherScriptsCreatesConfiguredClasspathLauncherAndUsesClassName() throws Exception {
+            Path temporaryDirectory = Files.createTempDirectory("javafx-jlink-classpath-launcher-test");
+            try {
+                classUnderTest.buildDirectory = temporaryDirectory.resolve("target");
+                classUnderTest.jlinkImageName = "image";
+                classUnderTest.launcher = "custom";
+                classUnderTest.mainClass = "example.module/com.example.Main";
+                classUnderTest.modulePathElements = List.of();
+                classUnderTest.pathElements = Map.of();
+
+                try (MockedStatic<Os> osMock = Mockito.mockStatic(Os.class)) {
+                    osMock.when(() -> Os.isFamily(Os.FAMILY_WINDOWS)).thenReturn(false);
+                    patchLauncherScriptsMethod.invoke(classUnderTest);
+                }
+
+                Path launcher = classUnderTest.buildDirectory.resolve("image", "bin", "custom");
+                String content = Files.readString(launcher);
+
+                assertThat(launcher).isExecutable();
+                assertThat(content)
+                        .contains("'com.example.Main'")
+                        .doesNotContain("example.module/");
+            } finally {
+                deleteFolder(temporaryDirectory);
+            }
+        }
+
+        /// Verifies that a classpath application does not receive a launcher unless one is configured.
+        ///
+        /// @throws Exception If reflective launcher patching fails
+        @Test
+        void patchLauncherScriptsDoesNotCreateClasspathLauncherWhenUnconfigured() throws Exception {
+            Path temporaryDirectory = Files.createTempDirectory("javafx-jlink-unconfigured-launcher-test");
+            try {
+                classUnderTest.buildDirectory = temporaryDirectory.resolve("target");
+                classUnderTest.jlinkImageName = "image";
+                classUnderTest.mainClass = "com.example.Main";
+                classUnderTest.modulePathElements = List.of();
+                classUnderTest.pathElements = Map.of();
+
+                patchLauncherScriptsMethod.invoke(classUnderTest);
+
+                assertThat(classUnderTest.buildDirectory.resolve("image", "bin")).doesNotExist();
+            } finally {
+                deleteFolder(temporaryDirectory);
+            }
+        }
+
+        /// Verifies that an unconfigured modular application does not gain a default launcher.
+        ///
+        /// @throws Exception If reflective launcher patching fails
+        @Test
+        void patchLauncherScriptsDoesNotCreateDefaultLauncherForModularApplication() throws Exception {
+            Path temporaryDirectory = Files.createTempDirectory("javafx-jlink-modular-default-launcher-test");
+            try {
+                classUnderTest.buildDirectory = temporaryDirectory.resolve("target");
+                classUnderTest.jlinkImageName = "image";
+                classUnderTest.mainClass = "com.example.Main";
+                classUnderTest.moduleDescriptor = createMockModuleDescriptor("com.example.app");
+
+                patchLauncherScriptsMethod.invoke(classUnderTest);
+
+                assertThat(classUnderTest.buildDirectory.resolve("image", "bin")).doesNotExist();
+            } finally {
+                deleteFolder(temporaryDirectory);
+            }
+        }
+
         /// Verifies a classpath application launcher includes runtime options and image-relative dependencies.
         ///
         /// @throws Exception If temporary files or reflective launcher generation fail
@@ -1125,7 +1197,7 @@ class JavaFXJlinkMojoTest {
                 classUnderTest.buildDirectory = temporaryDirectory.resolve("target");
                 classUnderTest.jlinkImageName = "image";
                 classUnderTest.launcher = "app";
-                classUnderTest.mainClass = "com.example.Main";
+                classUnderTest.mainClass = "example.module/com.example.Main";
                 classUnderTest.classPathElements = List.of(dependency.toString());
                 classUnderTest.modulePathElements = List.of(javafxModule.toString());
                 classUnderTest.pathElements = Map.of(
@@ -1158,7 +1230,8 @@ class JavaFXJlinkMojoTest {
                         .contains("--add-modules javafx.graphics")
                         .contains("--class-path \"%DIR%" + relativeDependency + "\"")
                         .contains("-Xmx128m")
-                        .contains("\"com.example.Main\" --mode test %*\r\n");
+                        .contains("\"com.example.Main\" --mode test %*\r\n")
+                        .doesNotContain("example.module/");
             } finally {
                 deleteFolder(temporaryDirectory);
             }

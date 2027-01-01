@@ -36,8 +36,8 @@ rapidly (`run`), and finally produce a lean, portable executable bundle (`jlink`
   separate image entries.
 - **FXML handling**:
     - All **FXML files** reference **classes that are part of the compiled classpath** (i.e., they must already be
-      compiled into the module), or that can be compiled without the source code that needs to be generated
-      (optimistic compilation: compiles everything that can be compiled without errors).
+      compiled into the module), or that can be compiled without the source code that needs to be generated (optimistic
+      compilation: compiles everything that can be compiled without errors).
     - The **generic‑type references** used in those FXML files may reside in source code that has **not yet been
       compiled**; the plugin will generate the necessary Java source files that will require those classes to be
       part of the compilation classpath.
@@ -167,8 +167,7 @@ Each `FXMLDirectory` entry supports:
 
   Example:
     - `<!-- interface: com.myapp.ui.contracts.HasSave -->`
-    -
-    `<!-- interface: com.myapp.ui.contracts.HasLoad; methods: void load(java.lang.String); java.lang.String title() -->`
+    - `<!-- interface: com.myapp.ui.contracts.HasLoad; methods: void load(java.lang.String); java.lang.String title() -->`
 
 ### Important changes in V2
 
@@ -241,8 +240,10 @@ binaries, logging configuration, optional ZIP packaging, etc.).
 
 Both modular and classpath applications are supported. In classpath mode, JavaFX and Java SE modules are linked into the
 runtime image, while the application classes and non-modular dependencies are copied under `app/classpath` and listed
-in a relocatable launcher. Automatic modules are not linked by `jlink`; keep such dependencies on the application
-classpath. The launcher uses separate image entries for dependencies that share the same filename.
+in a relocatable launcher when a launcher name is configured. A `module/class` main-class value is accepted in classpath
+mode, where the module prefix is ignored. Both modular and classpath applications receive a launcher only when a name is
+configured. Automatic modules are not linked by `jlink`; keep such dependencies on the application classpath. The
+launcher uses separate image entries for dependencies that share the same filename.
 
 ### When to Use It
 
@@ -256,26 +257,26 @@ classpath. The launcher uses separate image entries for dependencies that share 
 
 ### Key Configuration Parameters
 
-| Parameter                  | Property                          | Default      | Description                                                                        |
-|----------------------------|-----------------------------------|--------------|------------------------------------------------------------------------------------|
-| `mainClass`                | `javafx.mainClass`                | **required** | Fully‑qualified main class (or `module/name` if it contains a slash).              |
-| `jlinkExecutable`          | `javafx.jlinkExecutable`          | `jlink`      | Path or name of the `jlink` binary.                                                |
-| `jmodsPath`                | `javafx.jmodsPath`                | –            | Directory containing JavaFX `jmod` files.                                          |
-| `jlinkImageName`           | `javafx.jlinkImageName`           | `image`      | Folder name of the generated runtime image.                                        |
-| `jlinkZipName`             | `javafx.jlinkZipName`             | –            | Base name for the optional ZIP archive (`${name}.zip`).                            |
-| `launcher`                 | `javafx.launcher`                 | –            | Name of the launcher script to create (`bin/<launcher>`).                          |
-| `options`                  | –                                 | –            | List of extra JVM options added to the launcher script.                            |
-| `commandlineArgs`          | `javafx.args`                     | –            | Arguments appended to the launcher’s `$@` placeholder.                             |
-| `additionalBinaries`       | `javafx.additionalBinaries`       | –            | Files copied into `bin/` and exposed as `-D<property>=./<file>` in the launcher.   |
-| `stripDebug`               | `javafx.stripDebug`               | `false`      | Adds `--strip-debug` to `jlink`.                                                   |
-| `stripJavaDebugAttributes` | `javafx.stripJavaDebugAttributes` | `false`      | Adds `--strip-java-debug-attributes`.                                              |
-| `compress`                 | `javafx.compress`                 | `0`          | Compression level (`0‑2` or `zip‑0`-`zip‑9`). Invalid values abort the build.      |
-| `noHeaderFiles`            | `javafx.noHeaderFiles`            | `false`      | Adds `--no-header-files`.                                                          |
-| `noManPages`               | `javafx.noManPages`               | `false`      | Adds `--no-man-pages`.                                                             |
-| `bindServices`             | `javafx.bindServices`             | `false`      | Adds `--bind-services`.                                                            |
-| `ignoreSigningInformation` | `javafx.ignoreSigningInformation` | `false`      | Adds `--ignore-signing-information`.                                               |
-| `jlinkVerbose`             | `javafx.jlinkVerbose`             | `false`      | Adds `--verbose`.                                                                  |
-| `loggingFormat`            | `javafx.loggingFormat`            | –            | Overrides `java.util.logging.SimpleFormatter.format` in `conf/logging.properties`. |
+| Parameter                  | Property                          | Default      | Description                                                                            |
+|----------------------------|-----------------------------------|--------------|----------------------------------------------------------------------------------------|
+| `mainClass`                | `javafx.mainClass`                | **required** | Fully‑qualified main class (or `module/name` if it contains a slash).                  |
+| `jlinkExecutable`          | `javafx.jlinkExecutable`          | `jlink`      | Path or name of the `jlink` binary.                                                    |
+| `jmodsPath`                | `javafx.jmodsPath`                | –            | Directory containing JavaFX `jmod` files.                                              |
+| `jlinkImageName`           | `javafx.jlinkImageName`           | `image`      | Folder name of the generated runtime image.                                            |
+| `jlinkZipName`             | `javafx.jlinkZipName`             | –            | Base name for the optional ZIP archive (`${name}.zip`).                                |
+| `launcher`                 | `javafx.launcher`                 | –            | Launcher script name under `bin/`; no launcher is created unless a name is configured. |
+| `options`                  | –                                 | –            | List of extra JVM options added to the launcher script.                                |
+| `commandlineArgs`          | `javafx.args`                     | –            | Arguments appended to the launcher’s `$@` placeholder.                                 |
+| `additionalBinaries`       | `javafx.additionalBinaries`       | –            | Files copied into `bin/` and exposed as `-D<property>=./<file>` in the launcher.       |
+| `stripDebug`               | `javafx.stripDebug`               | `false`      | Adds `--strip-debug` to `jlink`.                                                       |
+| `stripJavaDebugAttributes` | `javafx.stripJavaDebugAttributes` | `false`      | Adds `--strip-java-debug-attributes`.                                                  |
+| `compress`                 | `javafx.compress`                 | `0`          | Compression level (`0‑2` or `zip‑0`-`zip‑9`). Invalid values abort the build.          |
+| `noHeaderFiles`            | `javafx.noHeaderFiles`            | `false`      | Adds `--no-header-files`.                                                              |
+| `noManPages`               | `javafx.noManPages`               | `false`      | Adds `--no-man-pages`.                                                                 |
+| `bindServices`             | `javafx.bindServices`             | `false`      | Adds `--bind-services`.                                                                |
+| `ignoreSigningInformation` | `javafx.ignoreSigningInformation` | `false`      | Adds `--ignore-signing-information`.                                                   |
+| `jlinkVerbose`             | `javafx.jlinkVerbose`             | `false`      | Adds `--verbose`.                                                                      |
+| `loggingFormat`            | `javafx.loggingFormat`            | –            | Overrides `java.util.logging.SimpleFormatter.format` in `conf/logging.properties`.     |
 
 ### Typical Usage in `pom.xml`
 
@@ -397,20 +398,20 @@ The goal executes during the `process-classes` phase and requires **runtime** de
 
 ### Key Configuration Parameters
 
-| Parameter            | Property                    | Default      | Description                                                                      |
-|----------------------|-----------------------------|--------------|----------------------------------------------------------------------------------|
-| `executable`         | `javafx.executable`         | `java`       | Path or name of the Java executable used to launch the app.                      |
-| `attachDebugger`     | `javafx.attachDebugger`     | `false`      | When `true`, starts the JVM with JDWP remote debugging enabled.                  |
-| `debuggerPort`       | `javafx.debuggerPort`       | `5005`       | Port on which the debugger listens (used only if `attachDebugger` is `true`).    |
-| `mainClass`          | `javafx.mainClass`          | **required** | Fully‑qualified main class (or `module/name` if a module descriptor is present). |
-| `loggingFormat`      | `javafx.loggingFormat`      | –            | Overrides `java.util.logging.SimpleFormatter.format` via `-D` system property.   |
-| `additionalBinaries` | `javafx.additionalBinaries` | –            | List of native files to copy and expose as `-D<prop>=<path>` system properties.  |
-| `options`            | –                           | –            | Extra JVM options (e.g., `-Xmx1g`).                                              |
-| `modulePathElements` | –                           | –            | Resolved module‑path entries (populated by the base mojo).                       |
-| `classPathElements`  | –                           | –            | Resolved class‑path entries (populated by the base mojo).                        |
-| `commandlineArgs`    | `javafx.args`               | –            | Arguments passed to the application’s `main` method.                             |
-| `skip`               | `javafx.skip`               | `false`      | Skip execution of the goal entirely.                                             |
-| `workingDirectory`   | `javafx.workingDirectory`   | –            | Directory where the process is started; defaults to the project base directory.  |
+| Parameter            | Property                    | Default      | Description                                                                                                           |
+|----------------------|-----------------------------|--------------|-----------------------------------------------------------------------------------------------------------------------|
+| `executable`         | `javafx.executable`         | `java`       | Path or name of the Java executable used to launch the app.                                                           |
+| `attachDebugger`     | `javafx.attachDebugger`     | `false`      | When `true`, starts the JVM with JDWP remote debugging enabled.                                                       |
+| `debuggerPort`       | `javafx.debuggerPort`       | `5005`       | Port on which the debugger listens (used only if `attachDebugger` is `true`).                                         |
+| `mainClass`          | `javafx.mainClass`          | **required** | Fully‑qualified main class; `module/class` is accepted, with the module prefix ignored when no descriptor is present. |
+| `loggingFormat`      | `javafx.loggingFormat`      | –            | Overrides `java.util.logging.SimpleFormatter.format` via `-D` system property.                                        |
+| `additionalBinaries` | `javafx.additionalBinaries` | –            | List of native files to copy and expose as `-D<prop>=<path>` system properties.                                       |
+| `options`            | –                           | –            | Extra JVM options (e.g., `-Xmx1g`).                                                                                   |
+| `modulePathElements` | –                           | –            | Resolved module‑path entries (populated by the base mojo).                                                            |
+| `classPathElements`  | –                           | –            | Resolved class‑path entries (populated by the base mojo).                                                             |
+| `commandlineArgs`    | `javafx.args`               | –            | Arguments passed to the application’s `main` method.                                                                  |
+| `skip`               | `javafx.skip`               | `false`      | Skip execution of the goal entirely.                                                                                  |
+| `workingDirectory`   | `javafx.workingDirectory`   | –            | Directory where the process is started; defaults to the project base directory.                                       |
 
 ### Typical Usage in `pom.xml`
 

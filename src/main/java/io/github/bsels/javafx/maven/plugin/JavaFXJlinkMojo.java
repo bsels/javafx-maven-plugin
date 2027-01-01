@@ -504,7 +504,7 @@ public final class JavaFXJlinkMojo extends BaseJavaFXMojo {
     /// @param unix   Whether the target launcher uses POSIX shell syntax
     private void appendLauncherMainClass(StringBuilder script, boolean unix) {
         if (moduleDescriptor == null) {
-            appendLauncherArgument(script, mainClass, unix);
+            appendLauncherArgument(script, mainClass.substring(mainClass.indexOf('/') + 1), unix);
         } else {
             script.append(" --module ");
             appendLauncherArgument(script, createModuleMainClass(), unix);
