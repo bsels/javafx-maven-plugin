@@ -46,15 +46,15 @@
         <!-- https://central.sonatype.com/artifact/org.apache.maven/maven-core -->
         <maven.plugin.api.version>3.10.3</maven.plugin.api.version>
         <!-- https://central.sonatype.com/artifact/org.apache.maven.plugins/maven-enforcer-plugin -->
-        <maven.enforcer.plugin.version>3.7.0</maven.enforcer.plugin.version>
+        <maven.enforcer.plugin.version>3.8.0</maven.enforcer.plugin.version>
         <!-- https://central.sonatype.com/artifact/org.apache.maven.plugins/maven-dependency-plugin -->
         <maven.dependency.plugin.version>3.11.0</maven.dependency.plugin.version>
         <!-- https://central.sonatype.com/artifact/org.apache.maven.plugins/maven-compiler-plugin -->
         <maven.compiler.plugin.version>3.16.0</maven.compiler.plugin.version>
         <!-- https://central.sonatype.com/artifact/org.apache.maven.plugins/maven-surefire-plugin -->
-        <maven.surefire.plugin.version>3.6.1</maven.surefire.plugin.version>
+        <maven.surefire.plugin.version>3.7.0</maven.surefire.plugin.version>
         <!-- https://central.sonatype.com/artifact/org.apache.maven.plugins/maven-failsafe-plugin -->
-        <maven.failsafe.plugin.version>3.6.1</maven.failsafe.plugin.version>
+        <maven.failsafe.plugin.version>3.7.0</maven.failsafe.plugin.version>
         <!-- https://central.sonatype.com/artifact/org.codehaus.mojo/build-helper-maven-plugin -->
         <build.helper.maven.plugin.version>3.9.0</build.helper.maven.plugin.version>
         <!-- https://central.sonatype.com/artifact/org.apache.maven.plugins/maven-plugin-plugin -->
@@ -64,17 +64,17 @@
         <!-- https://central.sonatype.com/artifact/org.apache.maven.plugins/maven-javadoc-plugin -->
         <maven.javadoc.plugin.version>3.12.0</maven.javadoc.plugin.version>
         <!-- https://central.sonatype.com/artifact/org.apache.maven.plugins/maven-source-plugin -->
-        <maven.source.plugin.version>3.4.0</maven.source.plugin.version>
+        <maven.source.plugin.version>3.5.0</maven.source.plugin.version>
         <!-- https://central.sonatype.com/artifact/org.sonatype.central/central-publishing-maven-plugin -->
         <central.publishing.maven.plugin.version>0.12.0</central.publishing.maven.plugin.version>
         <!-- https://central.sonatype.com/artifact/io.github.bsels/semantic-version-maven-plugin -->
-        <semantic.versioning.plugin>1.8.3</semantic.versioning.plugin>
+        <semantic.versioning.plugin>1.8.4</semantic.versioning.plugin>
         <!--endregion-->
         <!--region Dependency versions -->
         <!-- https://central.sonatype.com/artifact/org.assertj/assertj-core -->
         <assertj.version>3.27.7</assertj.version>
         <!-- https://central.sonatype.com/artifact/tools.jackson/jackson-bom -->
-        <jackson.version>3.3.0</jackson.version>
+        <jackson.version>3.3.1</jackson.version>
         <!-- https://central.sonatype.com/artifact/org.junit.jupiter/junit-jupiter-api -->
         <junit.version>6.1.3</junit.version>
         <!-- https://central.sonatype.com/artifact/org.apache.maven.plugin-tools/maven-plugin-annotations -->
@@ -82,17 +82,21 @@
         <!-- https://central.sonatype.com/artifact/org.mockito/mockito-core -->
         <mockito.version>5.25.0</mockito.version>
         <!-- https://central.sonatype.com/artifact/org.codehaus.plexus/plexus-java -->
-        <plexus.java.version>1.7.1</plexus.java.version>
+        <plexus.java.version>1.9.0</plexus.java.version>
         <!-- https://central.sonatype.com/artifact/org.codehaus.plexus/plexus-archiver -->
         <plexus.archiver.version>4.16.1</plexus.archiver.version>
         <!-- https://central.sonatype.com/artifact/org.openjfx/javafx-controls -->
         <javafx.version>25.0.5.1</javafx.version>
         <!--endregion-->
-        <!-- region Transitive dependency overrides CVEs -->
-        <!-- https://central.sonatype.com/artifact/org.codehaus.plexus/plexus-utils -->
+        <!-- region Transitive dependenc:y overrides CVEs -->
+        <!-- org.apache.maven:maven-core https://central.sonatype.com/artifact/org.codehaus.plexus/plexus-utils -->
         <plexus.utils.version>3.7.0</plexus.utils.version>
-        <!-- https://central.sonatype.com/artifact/commons-codec/commons-codec -->
+        <!-- org.codehaus.plexus:plexus-archiver: https://central.sonatype.com/artifact/commons-codec/commons-codec -->
         <commons.codec.version>1.23.0</commons.codec.version>
+        <!-- org.codehaus.plexus:plexus-archiver: https://central.sonatype.com/artifact/org.apache.commons/commons-lang3 -->
+        <commons.lang3.version>3.22.0</commons.lang3.version>
+        <!-- org.codehaus.plexus:plexus-archiver: https://central.sonatype.com/artifact/com.github.luben/zstd-jni -->
+        <zstd.jni.version>1.6.0-3</zstd.jni.version>
         <!-- endregion -->
         <!-- region Source code info -->
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
@@ -317,6 +321,16 @@
                 <groupId>commons-codec</groupId>
                 <artifactId>commons-codec</artifactId>
                 <version>${commons.codec.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.commons</groupId>
+                <artifactId>commons-lang3</artifactId>
+                <version>${commons.lang3.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.github.luben</groupId>
+                <artifactId>zstd-jni</artifactId>
+                <version>${zstd.jni.version}</version>
             </dependency>
             <!-- endregion -->
             <dependency>
