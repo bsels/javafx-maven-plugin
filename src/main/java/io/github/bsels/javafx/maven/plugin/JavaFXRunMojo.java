@@ -143,7 +143,7 @@ public final class JavaFXRunMojo extends BaseJavaFXMojo {
             }
         }
         if (!isEmpty(classPathElements)) {
-            command.add("--classpath");
+            command.add("--class-path");
             command.add(String.join(File.pathSeparator, classPathElements));
         }
         if (!isEmpty(mainClass)) {
