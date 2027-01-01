@@ -341,6 +341,8 @@ launcher uses separate image entries for dependencies that share the same filena
 
 ### Example Build Output
 
+For a modular application, the generated image contains the linked application modules and launcher:
+
 ```
 target/
  ├─ my-app-image/
@@ -354,9 +356,33 @@ target/
  └─ my-app-runtime.zip         ← optional distribution archive
 ```
 
+For an application without `module-info.class`, the JavaFX and Java SE modules are linked into the image, while the
+application classes and ordinary dependencies are copied to separate classpath entries. With `<launcher>myapp</launcher>`
+configured, the output looks like this (the launcher and Java executable names vary on Windows):
+
+```
+target/
+ ├─ my-app-image/
+ │   ├─ app/
+ │   │   └─ classpath/
+ │   │       ├─ entry-000/             ← application classes and resources
+ │   │       └─ entry-001/
+ │   │           └─ dependency.jar
+ │   ├─ bin/
+ │   │   ├─ java                      ← java.exe on Windows
+ │   │   └─ myapp                     ← myapp.bat on Windows
+ │   ├─ lib/…                         ← linked Java and JavaFX modules
+ │   └─ …
+ └─ my-app-runtime.zip                ← optional distribution archive
+```
+
+Run the generated launcher with `target/my-app-image/bin/myapp` on Unix-like systems or
+`target\\my-app-image\\bin\\myapp.bat` on Windows.
+
 ### Tips & Gotchas
 
-- **Module Descriptor Required** – `jlink` will fail if the project does not produce a `module-info.class`.
+- **Module Descriptor** – A `module-info.class` is not required for classpath applications; their application classes and
+  ordinary dependencies are copied under `app/classpath` instead of being linked as modules.
 - **Compression Values** – Only values present in `COMPRES_OPTIONS` (`zip‑0‑zip‑9` or deprecated `0-2`) are accepted; an
   invalid value stops the build.
 - **Custom `jmodsPath`** – Point this to the directory containing the JavaFX `jmod` files that match the JDK version you
