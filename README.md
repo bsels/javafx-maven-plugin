@@ -90,7 +90,7 @@ Each `FXMLDirectory` entry supports:
         <plugin>
             <groupId>io.github.bsels</groupId>
             <artifactId>javafx-maven-plugin</artifactId>
-            <version>2.2.5</version>
+            <version>2.3.0</version>
 
             <executions>
                 <execution>
@@ -285,7 +285,7 @@ launcher uses separate image entries for dependencies that share the same filena
 <plugin>
     <groupId>io.github.bsels</groupId>
     <artifactId>javafx-maven-plugin</artifactId>
-    <version>2.2.5</version>
+    <version>2.3.0</version>
 
     <executions>
         <execution>
@@ -446,7 +446,7 @@ The goal executes during the `process-classes` phase and requires **runtime** de
 <plugin>
     <groupId>io.github.bsels</groupId>
     <artifactId>javafx-maven-plugin</artifactId>
-    <version>2.2.5</version>
+    <version>2.3.0</version>
 
     <executions>
         <execution>

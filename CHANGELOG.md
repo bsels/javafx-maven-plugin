@@ -1,5 +1,36 @@
 # Changelog
 
+## 2.3.0 - 2027-01-01
+
+### Minor
+
+Add support for running and packaging classpath (non-modular) applications with the `run` and `jlink` goals.
+
+- The `run` goal keeps JavaFX modules on the module path and launches application classes and ordinary dependencies from
+  the classpath. It accepts `module/class` main-class values for classpath applications, ignoring the module prefix.
+- The `jlink` goal links the required Java and JavaFX modules, then copies application output and ordinary dependencies
+  under `app/classpath`. Each entry is stored separately so dependencies with the same filename do not overwrite one
+  another.
+- When a launcher is configured, `jlink` creates a relocatable Unix or Windows launcher using image-relative paths. It
+  applies configured JVM options and application arguments, forwards arguments supplied when launching, and supports
+  additional binaries and logging configuration.
+
+### Patch
+
+Dependencies:
+
+- Bumped 'org.apache.maven.plugins:maven-enforcer-plugin ' to **3.8.0**
+- Bumped 'org.apache.maven.plugins:maven-surefire-plugin' to **3.7.0**
+- Bumped 'org.apache.maven.plugins:maven-failsafe-plugin' to **3.7.0**
+- Bumped 'org.apache.maven.plugins:maven-source-plugin' to **3.5.0**
+- Bumped 'io.github.bsels:semantic-version-maven-plugin' to **1.8.4**
+- Bumped 'tools.jackson:jackson-bom' to **3.3.1**
+- Bumped 'org.codehaus.plexus:plexus-java' to **1.9.0**
+- Bumped 'tools.jackson:jackson-bom' to **3.3.1**
+- Defined CVE Dependencies fixes of 'org.codehaus.plexus:plexus-archiver' transitive dependencies
+  - Bumped 'org.apache.commons:commons-lang3' to **3.22.0**
+  - Bumped 'com.github.luben/zstd-jni' to **1.6.0-3**
+
 ## 2.2.5 - 2026-12-12
 
 ### Patch

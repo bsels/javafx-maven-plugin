@@ -4,7 +4,7 @@
 
     <groupId>io.github.bsels</groupId>
     <artifactId>javafx-maven-plugin</artifactId>
-    <version>2.2.5</version>
+    <version>2.3.0</version>
     <packaging>maven-plugin</packaging>
     <name>${project.groupId}:${project.artifactId}</name>
     <description>
@@ -103,7 +103,7 @@
         <maven.compiler.source>${java.version}</maven.compiler.source>
         <maven.compiler.target>${java.version}</maven.compiler.target>
         <maven.compiler.release>${java.version}</maven.compiler.release>
-        <project.build.outputTimestamp>2026-12-12T10:46:37.425719792Z</project.build.outputTimestamp>
+        <project.build.outputTimestamp>2027-01-01T17:09:29.303287194Z</project.build.outputTimestamp>
         <!-- endregion -->
     </properties>
 
