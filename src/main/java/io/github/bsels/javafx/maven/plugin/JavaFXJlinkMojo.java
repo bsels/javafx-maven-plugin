@@ -23,6 +23,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -109,6 +110,8 @@ public final class JavaFXJlinkMojo extends BaseJavaFXMojo {
     /// Whether to enable verbose output for `jlink`.
     @Parameter(property = "javafx.jlinkVerbose", defaultValue = "false")
     boolean jlinkVerbose;
+    /// Classpath entries copied into the runtime image, relative to its `bin` directory.
+    private final List<String> imageClasspathElements = new ArrayList<>();
 
     /// Initializes a new [JavaFXJlinkMojo] instance with required dependencies.
     ///
@@ -181,6 +184,7 @@ public final class JavaFXJlinkMojo extends BaseJavaFXMojo {
             throw new MojoExecutionException("Error: Could not link JavaFX application", e);
         }
 
+        copyClasspathElementsToImage();
         copyAdditionalBinariesToBinaryFolder();
         patchLauncherScripts();
         patchLoggingFormat();
@@ -221,13 +225,13 @@ public final class JavaFXJlinkMojo extends BaseJavaFXMojo {
     /// This includes:
     /// - The path to the `jlink` executable.
     /// - The module path (project dependencies + optional `jmodsPath`).
-    /// - The main module and its dependencies via `--add-modules`.
+    /// - The application module or JavaFX modules via `--add-modules`.
     /// - The output directory for the image.
     /// - Optimization flags like `--strip-debug`, `--compress`, etc.
     /// - Launcher configuration for starting the application.
     ///
     /// @return A list of arguments for the `jlink` process
-    /// @throws MojoExecutionException If a required configuration (like the module descriptor) is missing or invalid
+    /// @throws MojoExecutionException If the required JavaFX modules are unavailable or the configuration is invalid
     private List<String> getJLinkCommand() throws MojoExecutionException {
         List<String> command = new ArrayList<>(getExecutable(jlinkExecutable));
         if (!isEmpty(modulePathElements)) {
@@ -239,11 +243,13 @@ public final class JavaFXJlinkMojo extends BaseJavaFXMojo {
             }
             command.add(modules);
             command.add("--add-modules");
-            if (moduleDescriptor != null) {
-                command.add(createAddModulesString());
-            } else {
-                throw new MojoExecutionException("jlink requires a module descriptor");
+            String addModules = createAddModulesString();
+            if (isEmpty(addModules)) {
+                throw new MojoExecutionException("No JavaFX modules were found to link");
             }
+            command.add(addModules);
+        } else if (moduleDescriptor == null) {
+            throw new MojoExecutionException("No JavaFX modules were found to link");
         }
         command.add("--output");
         Path outputDirectory = buildDirectory.resolve(jlinkImageName);
@@ -283,17 +289,60 @@ public final class JavaFXJlinkMojo extends BaseJavaFXMojo {
             command.add("--verbose");
         }
 
-        if (!isEmpty(launcher)) {
+        if (!isEmpty(launcher) && moduleDescriptor != null && isEmpty(classPathElements)) {
             command.add("--launcher");
-            String moduleMainClass;
-            if (mainClass.contains("/")) {
-                moduleMainClass = mainClass;
-            } else {
-                moduleMainClass = moduleDescriptor.name() + "/" + mainClass;
-            }
-            command.add(launcher + "=" + moduleMainClass);
+            command.add(launcher + "=" + createModuleMainClass());
         }
         return command;
+    }
+
+    /// Copies resolved classpath entries into unique locations inside the runtime image.
+    ///
+    /// Each dependency gets its own directory so dependencies with the same filename cannot overwrite one another.
+    /// The generated classpath references these entries relative to the image's `bin` directory.
+    ///
+    /// @throws MojoExecutionException If a resolved classpath entry cannot be copied
+    private void copyClasspathElementsToImage() throws MojoExecutionException {
+        imageClasspathElements.clear();
+        if (isEmpty(classPathElements)) {
+            return;
+        }
+
+        Path classpathDirectory = buildDirectory.resolve(jlinkImageName, "app", "classpath");
+        try {
+            Files.createDirectories(classpathDirectory);
+            for (int index = 0; index < classPathElements.size(); index++) {
+                Path source = Path.of(classPathElements.get(index));
+                if (!Files.exists(source)) {
+                    throw new IOException("Classpath entry does not exist: " + source);
+                }
+
+                String entryName = "entry-%03d".formatted(index);
+                Path entryTarget = classpathDirectory.resolve(entryName);
+                if (Files.isDirectory(source)) {
+                    try (Stream<Path> paths = Files.walk(source)) {
+                        for (Path sourcePath : paths.toList()) {
+                            Path destination = entryTarget.resolve(source.relativize(sourcePath));
+                            if (Files.isDirectory(sourcePath)) {
+                                Files.createDirectories(destination);
+                            } else {
+                                Files.createDirectories(destination.getParent());
+                                Files.copy(sourcePath, destination, StandardCopyOption.REPLACE_EXISTING);
+                            }
+                        }
+                    }
+                    imageClasspathElements.add(Path.of("..", "app", "classpath", entryName).toString());
+                } else {
+                    Files.createDirectories(entryTarget);
+                    Path destination = entryTarget.resolve(source.getFileName());
+                    Files.copy(source, destination, StandardCopyOption.REPLACE_EXISTING);
+                    imageClasspathElements.add(Path.of("..", "app", "classpath", entryName)
+                            .resolve(source.getFileName()).toString());
+                }
+            }
+        } catch (IOException e) {
+            throw new MojoExecutionException("Unable to copy classpath entries into runtime image", e);
+        }
     }
 
     /// Deletes the output directory and all its contents to ensure a clean link process.
@@ -330,6 +379,10 @@ public final class JavaFXJlinkMojo extends BaseJavaFXMojo {
         if (isEmpty(launcher)) {
             return;
         }
+        if (moduleDescriptor == null || !isEmpty(classPathElements)) {
+            createClasspathLauncher();
+            return;
+        }
         getLog().info("Creating launcher");
         getLog().info("Patching launcher scripts");
         patchLauncherScript(launcher);
@@ -337,6 +390,164 @@ public final class JavaFXJlinkMojo extends BaseJavaFXMojo {
             patchLauncherScript(launcher + ".bat");
         }
         getLog().info("Launcher scripts patched successfully");
+    }
+
+    /// Creates a relocatable launcher for a classpath application or a modular app with copied classpath entries.
+    ///
+    /// The launcher resolves the Java executable and copied dependencies from its own image location, so the image
+    /// can be moved without rewriting classpath paths.
+    ///
+    /// @throws MojoExecutionException If the launcher cannot be written
+    private void createClasspathLauncher() throws MojoExecutionException {
+        if (isEmpty(mainClass)) {
+            throw new MojoExecutionException("JavaFX main class is required to create a launcher");
+        }
+        Path launcherPath = buildDirectory.resolve(jlinkImageName, BIN_DIRECTORY, launcher);
+        try {
+            Files.createDirectories(launcherPath.getParent());
+            if (isWindowsOs()) {
+                Files.writeString(launcherPath.resolveSibling(launcher + ".bat"), createWindowsLauncherContent());
+            } else {
+                Files.writeString(launcherPath, createUnixLauncherContent());
+                Files.setPosixFilePermissions(launcherPath, PosixFilePermissions.fromString("rwxr-xr-x"));
+            }
+        } catch (IOException e) {
+            throw new MojoExecutionException("Unable to create launcher script", e);
+        }
+    }
+
+    /// Builds the contents of the POSIX launcher script.
+    ///
+    /// @return A shell script that starts the application with image-relative paths
+    private String createUnixLauncherContent() {
+        StringBuilder script = new StringBuilder("#!/bin/sh\n")
+                .append("DIR=$(CDPATH= cd -- \"$(dirname -- \"$0\")\" && pwd)\n")
+                .append("exec \"$DIR/java\"");
+        appendLauncherOptions(script, true);
+        if (moduleDescriptor == null) {
+            String addModules = createAddModulesString();
+            if (!isEmpty(addModules)) {
+                script.append(" --add-modules ").append(shellQuote(addModules));
+            }
+        }
+        appendImageClasspath(script, true);
+        appendLauncherMainClass(script, true);
+        appendLauncherArguments(script, true);
+        return script.append("\n").toString();
+    }
+
+    /// Builds the contents of the Windows batch launcher.
+    ///
+    /// @return A batch script that starts the application with image-relative paths
+    private String createWindowsLauncherContent() {
+        StringBuilder script = new StringBuilder("@echo off\r\nset \"DIR=%~dp0\"\r\n\"%DIR%java.exe\"");
+        appendLauncherOptions(script, false);
+        if (moduleDescriptor == null) {
+            String addModules = createAddModulesString();
+            if (!isEmpty(addModules)) {
+                script.append(" --add-modules ").append(addModules);
+            }
+        }
+        appendImageClasspath(script, false);
+        appendLauncherMainClass(script, false);
+        appendLauncherArguments(script, false);
+        return script.append("\r\n").toString();
+    }
+
+    /// Appends plugin-configured JVM options to a generated launcher.
+    ///
+    /// @param script The launcher under construction
+    /// @param unix   Whether the target launcher uses POSIX shell syntax
+    private void appendLauncherOptions(StringBuilder script, boolean unix) {
+        if (!isEmpty(loggingFormat)) {
+            appendLauncherArgument(script, "-D%s=%s".formatted(SIMPLE_LOG_FORMAT_PROPERTY, loggingFormat), unix);
+        }
+        appendLauncherArgument(script, ENABLE_NATIVE_ACCESS_JAVAFX, unix);
+        if (!isEmpty(additionalBinaries)) {
+            additionalBinaries.forEach(binary -> {
+                String fileName = binary.getLocation().getFileName().toString();
+                String property = "-D%s=%s".formatted(binary.getMappedJavaProperty(), unix
+                        ? "$DIR/" + fileName
+                        : "%DIR%" + fileName);
+                appendDynamicLauncherArgument(script, property, unix);
+            });
+        }
+        if (!isEmpty(options)) {
+            options.stream()
+                    .gather(CheckAndCast.of(String.class))
+                    .forEach(option -> script.append(' ').append(option));
+        }
+    }
+
+    /// Appends the image's copied classpath entries to a generated launcher.
+    ///
+    /// @param script The launcher under construction
+    /// @param unix   Whether the target launcher uses POSIX shell syntax
+    private void appendImageClasspath(StringBuilder script, boolean unix) {
+        if (isEmpty(imageClasspathElements)) {
+            return;
+        }
+        String prefix = unix ? "$DIR/" : "%DIR%";
+        String classpath = imageClasspathElements.stream()
+                .map(element -> prefix + element.replace('/', File.separatorChar).replace('\\', File.separatorChar))
+                .collect(Collectors.joining(File.pathSeparator));
+        if (unix) {
+            script.append(" --class-path ").append('"').append(classpath).append('"');
+        } else {
+            script.append(" --class-path \"").append(classpath).append('"');
+        }
+    }
+
+    /// Appends the configured application entry point to a generated launcher.
+    ///
+    /// @param script The launcher under construction
+    /// @param unix   Whether the target launcher uses POSIX shell syntax
+    private void appendLauncherMainClass(StringBuilder script, boolean unix) {
+        if (moduleDescriptor == null) {
+            appendLauncherArgument(script, mainClass.substring(mainClass.indexOf('/') + 1), unix);
+        } else {
+            script.append(" --module ");
+            appendLauncherArgument(script, createModuleMainClass(), unix);
+        }
+    }
+
+    /// Appends configured fixed arguments and forwards arguments supplied when running the launcher.
+    ///
+    /// @param script The launcher under construction
+    /// @param unix   Whether the target launcher uses POSIX shell syntax
+    private void appendLauncherArguments(StringBuilder script, boolean unix) {
+        if (!isEmpty(commandlineArgs)) {
+            script.append(' ').append(commandlineArgs);
+        }
+        script.append(unix ? " \"$@\"" : " %*");
+    }
+
+    /// Appends a literal argument using syntax appropriate for the generated launcher.
+    ///
+    /// @param script   The launcher under construction
+    /// @param argument The argument to append
+    /// @param unix     Whether the target launcher uses POSIX shell syntax
+    private void appendLauncherArgument(StringBuilder script, String argument, boolean unix) {
+        if (!isEmpty(argument)) {
+            script.append(' ').append(unix ? shellQuote(argument) : '"' + argument + '"');
+        }
+    }
+
+    /// Appends an argument containing an image-relative environment variable reference.
+    ///
+    /// @param script   The launcher under construction
+    /// @param argument The argument with a `$DIR` or `%DIR%` reference
+    /// @param unix     Whether the target launcher uses POSIX shell syntax
+    private void appendDynamicLauncherArgument(StringBuilder script, String argument, boolean unix) {
+        script.append(' ').append('"').append(argument).append('"');
+    }
+
+    /// Quotes a literal string for use as one POSIX shell argument.
+    ///
+    /// @param value The value to quote
+    /// @return A single-quoted shell argument with embedded quotes escaped
+    private String shellQuote(String value) {
+        return "'" + value.replace("'", "'\\''") + "'";
     }
 
     /// Modifies a specific launcher script to inject custom JVM options and application arguments.

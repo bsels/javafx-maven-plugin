@@ -21,10 +21,12 @@ import java.io.File;
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 
 import static io.github.bsels.javafx.maven.plugin.BaseJavaFXMojo.ENABLE_NATIVE_ACCESS_JAVAFX;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -314,7 +316,7 @@ class JavaFXRunMojoTest {
                 classUnderTest.mainClass = "com.example.Main";
                 classUnderTest.moduleDescriptor = null;
                 classUnderTest.pathElements = Map.of(
-                        "key-ignored", JavaModuleDescriptor.newModule("javafx.testing").build()
+                        "module-path1", JavaModuleDescriptor.newModule("javafx.testing").build()
                 );
 
                 // Act
@@ -330,7 +332,7 @@ class JavaFXRunMojoTest {
                                 "module-path1" + File.pathSeparator + "module-path2",
                                 "--add-modules",
                                 "javafx.testing",
-                                "--classpath",
+                                "--class-path",
                                 "classpath1" + File.pathSeparator + "classpath2",
                                 "com.example.Main"
                         );
@@ -415,7 +417,8 @@ class JavaFXRunMojoTest {
                 // Setup
                 classUnderTest.executable = "java";
                 classUnderTest.moduleDescriptor = JavaModuleDescriptor.newModule("test.module").build();
-                classUnderTest.mainClass = "com.example.Main";
+                classUnderTest.classPathElements = List.of("classes");
+                classUnderTest.mainClass = "test.module/com.example.Main";
 
                 // Act
                 @SuppressWarnings("unchecked")
@@ -426,8 +429,10 @@ class JavaFXRunMojoTest {
                         .containsExactly(
                                 "java",
                                 ENABLE_NATIVE_ACCESS_JAVAFX,
+                                "--class-path",
+                                "classes",
                                 "--module",
-                                "com.example.Main"
+                                "test.module/com.example.Main"
                         );
             } finally {
                 if (originalJavaHome == null) {
@@ -436,6 +441,146 @@ class JavaFXRunMojoTest {
                     System.setProperty("java.home", originalJavaHome);
                 }
             }
+        }
+
+        /// Verifies that a module-qualified main class uses only its class name in classpath mode.
+        ///
+        /// @throws InvocationTargetException If reflective invocation of the run command fails
+        /// @throws IllegalAccessException   If the run command cannot be invoked
+        @Test
+        void testGetJavaRunCommandWithQualifiedMainClassWithoutModuleDescriptor()
+                throws InvocationTargetException, IllegalAccessException {
+            String originalJavaHome = System.getProperty("java.home");
+            try (MockedStatic<Files> files = Mockito.mockStatic(Files.class);
+                 MockedStatic<Os> osMock = Mockito.mockStatic(Os.class)) {
+                mockStatic(files, osMock);
+                classUnderTest.executable = "java";
+                classUnderTest.classPathElements = List.of("classes");
+                classUnderTest.mainClass = "example.module/com.example.Main";
+
+                @SuppressWarnings("unchecked")
+                List<String> result = (List<String>) getJavaRunCommand.invoke(classUnderTest);
+
+                assertThat(result).containsExactly(
+                        "java",
+                        ENABLE_NATIVE_ACCESS_JAVAFX,
+                        "--class-path",
+                        "classes",
+                        "com.example.Main"
+                );
+            } finally {
+                if (originalJavaHome == null) {
+                    System.clearProperty("java.home");
+                } else {
+                    System.setProperty("java.home", originalJavaHome);
+                }
+            }
+        }
+
+        /// Verifies that a non-JavaFX module path does not add an empty `--add-modules` option.
+        ///
+        /// @throws InvocationTargetException If reflective invocation of the run command fails
+        /// @throws IllegalAccessException   If the run command cannot be invoked
+        @Test
+        void testGetJavaRunCommandWithoutJavaFxModulesOmitsAddModules()
+                throws InvocationTargetException, IllegalAccessException {
+            String originalJavaHome = System.getProperty("java.home");
+            try (MockedStatic<Files> files = Mockito.mockStatic(Files.class);
+                 MockedStatic<Os> osMock = Mockito.mockStatic(Os.class)) {
+                mockStatic(files, osMock);
+                classUnderTest.executable = "java";
+                classUnderTest.modulePathElements = List.of("dependency.jar");
+                classUnderTest.pathElements = Map.of(
+                        "dependency.jar", JavaModuleDescriptor.newModule("com.example.dependency").build()
+                );
+                classUnderTest.classPathElements = List.of("classes");
+                classUnderTest.mainClass = "com.example.Main";
+
+                @SuppressWarnings("unchecked")
+                List<String> result = (List<String>) getJavaRunCommand.invoke(classUnderTest);
+
+                assertThat(result).containsExactly(
+                        "java",
+                        ENABLE_NATIVE_ACCESS_JAVAFX,
+                        "--module-path",
+                        "dependency.jar",
+                        "--class-path",
+                        "classes",
+                        "com.example.Main"
+                );
+            } finally {
+                if (originalJavaHome == null) {
+                    System.clearProperty("java.home");
+                } else {
+                    System.setProperty("java.home", originalJavaHome);
+                }
+            }
+        }
+
+        /// Verifies that the generated classpath-mode command is accepted by the JDK launcher.
+        ///
+        /// @throws Exception If the generated command cannot be invoked successfully
+        @Test
+        void testGeneratedClasspathCommandLaunchesJdkCompiler() throws Exception {
+            classUnderTest.executable = getJdkJavaExecutable();
+            classUnderTest.classPathElements = List.of(System.getProperty("java.class.path"));
+            classUnderTest.mainClass = "jdk.compiler/com.sun.tools.javac.Main";
+            classUnderTest.commandlineArgs = "-version";
+
+            assertJavaRunCommandLaunchesCompiler();
+        }
+
+        /// Verifies that the generated module-mode command is accepted by the JDK launcher.
+        ///
+        /// @throws Exception If the generated command cannot be invoked successfully
+        @Test
+        void testGeneratedModuleCommandLaunchesJdkCompiler() throws Exception {
+            classUnderTest.executable = getJdkJavaExecutable();
+            classUnderTest.classPathElements = List.of(System.getProperty("java.class.path"));
+            classUnderTest.moduleDescriptor = JavaModuleDescriptor.newModule("jdk.compiler").build();
+            classUnderTest.mainClass = "com.sun.tools.javac.Main";
+            classUnderTest.commandlineArgs = "-version";
+
+            assertJavaRunCommandLaunchesCompiler();
+        }
+
+        /// Returns the Java launcher executable from the active JDK.
+        ///
+        /// @return The path to the Java launcher executable
+        private String getJdkJavaExecutable() {
+            String executable = File.separatorChar == '\\' ? "java.exe" : "java";
+            return Path.of(System.getProperty("java.home"), "bin", executable).toString();
+        }
+
+        /// Executes the generated command with the JDK compiler and verifies successful completion.
+        ///
+        /// @throws Exception If reflective invocation or process execution fails
+        private void assertJavaRunCommandLaunchesCompiler() throws Exception {
+            @SuppressWarnings("unchecked")
+            List<String> command = (List<String>) getJavaRunCommand.invoke(classUnderTest);
+            Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
+            boolean finished = process.waitFor(30, TimeUnit.SECONDS);
+            if (!finished) {
+                process.destroyForcibly().waitFor();
+            }
+            String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+
+            assertThat(finished).as("Java launcher should finish within 30 seconds").isTrue();
+            assertThat(process.exitValue())
+                    .withFailMessage("Java launcher failed with output: %s", output)
+                    .isZero();
+        }
+
+        /// Verifies that null and already module-qualified main classes remain unchanged.
+        @Test
+        void testCreateModuleMainClassPreservesNullAndQualifiedClasses() {
+            classUnderTest.moduleDescriptor = JavaModuleDescriptor.newModule("com.example.module").build();
+
+            classUnderTest.mainClass = null;
+            assertThat(classUnderTest.createModuleMainClass()).isNull();
+
+            classUnderTest.mainClass = "other.module/com.example.Main";
+            assertThat(classUnderTest.createModuleMainClass()).isEqualTo("other.module/com.example.Main");
         }
 
         @Test

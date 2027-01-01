@@ -136,18 +136,24 @@ public final class JavaFXRunMojo extends BaseJavaFXMojo {
         if (!isEmpty(modulePathElements)) {
             command.add("--module-path");
             command.add(String.join(File.pathSeparator, modulePathElements));
-            command.add("--add-modules");
-            command.add(createAddModulesString());
+            String addModules = createAddModulesString();
+            if (!isEmpty(addModules)) {
+                command.add("--add-modules");
+                command.add(addModules);
+            }
         }
         if (!isEmpty(classPathElements)) {
-            command.add("--classpath");
+            command.add("--class-path");
             command.add(String.join(File.pathSeparator, classPathElements));
         }
         if (!isEmpty(mainClass)) {
+            String mainClassArgument = moduleDescriptor == null
+                    ? mainClass.substring(mainClass.indexOf('/') + 1)
+                    : createModuleMainClass();
             if (moduleDescriptor != null) {
                 command.add("--module");
             }
-            command.add(mainClass);
+            command.add(mainClassArgument);
         }
         if (!isEmpty(commandlineArgs)) {
             command.addAll(splitComplexArgumentString(commandlineArgs));

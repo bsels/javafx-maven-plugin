@@ -36,6 +36,7 @@ import java.nio.file.Paths;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Stream;
 
 import static io.github.bsels.javafx.maven.plugin.BaseJavaFXMojo.ENABLE_NATIVE_ACCESS_JAVAFX;
@@ -76,6 +77,14 @@ class JavaFXJlinkMojoTest {
     private Method cleanupOutputDirectoryMethod;
     private Method getJLinkCommandMethod;
     private Method patchLoggingFormatMethod;
+    /// Reflective handle for classpath copying into a linked image.
+    private Method copyClasspathElementsToImageMethod;
+    /// Reflective handle for classpath launcher generation.
+    private Method createClasspathLauncherMethod;
+    /// Reflective handle for POSIX launcher content generation.
+    private Method createUnixLauncherContentMethod;
+    /// Reflective handle for Windows launcher content generation.
+    private Method createWindowsLauncherContentMethod;
 
     @Mock
     private Process mockProcess;
@@ -107,6 +116,14 @@ class JavaFXJlinkMojoTest {
         getJLinkCommandMethod.setAccessible(true);
         patchLoggingFormatMethod = JavaFXJlinkMojo.class.getDeclaredMethod("patchLoggingFormat");
         patchLoggingFormatMethod.setAccessible(true);
+        copyClasspathElementsToImageMethod = JavaFXJlinkMojo.class.getDeclaredMethod("copyClasspathElementsToImage");
+        copyClasspathElementsToImageMethod.setAccessible(true);
+        createClasspathLauncherMethod = JavaFXJlinkMojo.class.getDeclaredMethod("createClasspathLauncher");
+        createClasspathLauncherMethod.setAccessible(true);
+        createUnixLauncherContentMethod = JavaFXJlinkMojo.class.getDeclaredMethod("createUnixLauncherContent");
+        createUnixLauncherContentMethod.setAccessible(true);
+        createWindowsLauncherContentMethod = JavaFXJlinkMojo.class.getDeclaredMethod("createWindowsLauncherContent");
+        createWindowsLauncherContentMethod.setAccessible(true);
     }
 
     @AfterEach
@@ -558,6 +575,7 @@ class JavaFXJlinkMojoTest {
                 classUnderTest.options = List.of("-Xmx512m");
                 classUnderTest.commandlineArgs = "-Dkey=value";
                 classUnderTest.launcher = "launcher";
+                classUnderTest.moduleDescriptor = createMockModuleDescriptor("com.example.app");
 
                 // Act
                 patchLauncherScriptsMethod.invoke(classUnderTest);
@@ -598,6 +616,7 @@ class JavaFXJlinkMojoTest {
                 classUnderTest.options = List.of("-Xmx256m");
                 classUnderTest.commandlineArgs = "-Dproperty=value";
                 classUnderTest.launcher = "launcher";
+                classUnderTest.moduleDescriptor = createMockModuleDescriptor("com.example.app");
 
                 // Act
                 patchLauncherScriptsMethod.invoke(classUnderTest);
@@ -669,20 +688,84 @@ class JavaFXJlinkMojoTest {
         }
 
         @Test
-        void testGetJLinkCommand_MissingModuleDescriptor_ThrowsException() {
+        void testGetJLinkCommand_WithoutJavafxModules_ThrowsException() {
             // Arrange
             classUnderTest.buildDirectory = Paths.get("target");
             classUnderTest.jlinkImageName = "image";
             classUnderTest.jlinkExecutable = "jlink";
             classUnderTest.modulePathElements = List.of("module1.jar");
             classUnderTest.moduleDescriptor = null;
+            classUnderTest.pathElements = java.util.Map.of();
 
             // Act & Assert
             assertThatThrownBy(() -> getJLinkCommandMethod.invoke(classUnderTest))
                     .isInstanceOf(InvocationTargetException.class)
                     .cause()
                     .isInstanceOf(MojoExecutionException.class)
-                    .hasMessage("jlink requires a module descriptor");
+                    .hasMessage("No JavaFX modules were found to link");
+        }
+
+        /// Verifies classpath applications link only the JavaFX modules and use a script launcher.
+        @Test
+        void classpathApplicationLinksJavafxModulesAndUsesImageRelativeLauncher() throws Exception {
+            Path temporaryDirectory = Files.createTempDirectory("javafx-jlink-classpath-test");
+            try {
+                Path buildDirectory = temporaryDirectory.resolve("build with spaces");
+                Path imageDirectory = buildDirectory.resolve("image");
+                Path classes = temporaryDirectory.resolve("classes");
+                Path packageDirectory = classes.resolve("com/example");
+                Files.createDirectories(packageDirectory);
+                Files.writeString(packageDirectory.resolve("App.class"), "application classes");
+
+                Path dependencyA = temporaryDirectory.resolve("dependency-a/same-name.jar");
+                Path dependencyB = temporaryDirectory.resolve("dependency-b/same-name.jar");
+                Files.createDirectories(dependencyA.getParent());
+                Files.createDirectories(dependencyB.getParent());
+                Files.writeString(dependencyA, "dependency a");
+                Files.writeString(dependencyB, "dependency b");
+
+                classUnderTest.buildDirectory = buildDirectory;
+                classUnderTest.jlinkImageName = "image";
+                classUnderTest.jlinkExecutable = "jlink";
+                classUnderTest.modulePathElements = List.of("javafx-controls.jar");
+                classUnderTest.pathElements = java.util.Map.of(
+                        "javafx-controls.jar", createMockModuleDescriptor("javafx.controls")
+                );
+                classUnderTest.moduleDescriptor = null;
+                classUnderTest.classPathElements = List.of(classes.toString(), dependencyA.toString(), dependencyB.toString());
+                classUnderTest.mainClass = "com.example.App";
+                classUnderTest.launcher = "application";
+                classUnderTest.options = List.of("-Dexample.option=value");
+                classUnderTest.commandlineArgs = "--configured";
+
+                @SuppressWarnings("unchecked")
+                List<String> command = (List<String>) getJLinkCommandMethod.invoke(classUnderTest);
+                assertThat(command).containsSequence("--module-path", "javafx-controls.jar", "--add-modules", "javafx.controls");
+                assertThat(command).doesNotContain("--launcher");
+
+                Method copyClasspathElementsToImageMethod = JavaFXJlinkMojo.class
+                        .getDeclaredMethod("copyClasspathElementsToImage");
+                copyClasspathElementsToImageMethod.setAccessible(true);
+                copyClasspathElementsToImageMethod.invoke(classUnderTest);
+                patchLauncherScriptsMethod.invoke(classUnderTest);
+
+                assertThat(imageDirectory.resolve("app/classpath/entry-000/com/example/App.class"))
+                        .hasContent("application classes");
+                assertThat(imageDirectory.resolve("app/classpath/entry-001/same-name.jar"))
+                        .hasContent("dependency a");
+                assertThat(imageDirectory.resolve("app/classpath/entry-002/same-name.jar"))
+                        .hasContent("dependency b");
+
+                String launcherScript = Files.readString(imageDirectory.resolve("bin/application"));
+                assertThat(launcherScript)
+                        .contains("--add-modules 'javafx.controls'")
+                        .contains("--class-path \"$DIR/../app/classpath/entry-000:$DIR/../app/classpath/entry-001/same-name.jar:$DIR/../app/classpath/entry-002/same-name.jar\"")
+                        .contains("-Dexample.option=value")
+                        .contains("'com.example.App' --configured \"$@\"")
+                        .doesNotContain(buildDirectory.toString());
+            } finally {
+                deleteFolder(temporaryDirectory);
+            }
         }
 
         @ParameterizedTest
@@ -715,6 +798,7 @@ class JavaFXJlinkMojoTest {
             classUnderTest.jlinkImageName = "image";
             classUnderTest.jlinkExecutable = "jlink";
             classUnderTest.compress = "invalid-compression";
+            classUnderTest.moduleDescriptor = createMockModuleDescriptor("com.example.app");
 
             // Act & Assert
             assertThatThrownBy(() -> getJLinkCommandMethod.invoke(classUnderTest))
@@ -826,6 +910,7 @@ class JavaFXJlinkMojoTest {
                 classUnderTest.jlinkImageName = "image";
                 classUnderTest.jlinkExecutable = "jlink";
                 classUnderTest.modulePathElements = List.of();
+                classUnderTest.moduleDescriptor = createMockModuleDescriptor("com.example.app");
 
                 // Act
                 @SuppressWarnings("unchecked")
@@ -934,6 +1019,362 @@ class JavaFXJlinkMojoTest {
                         "complete-launcher=com.example.complete/com.example.CompleteMain"
                 );
             }
+        }
+    }
+
+    @Nested
+    class ClasspathLauncherTest {
+
+        /// Ensures a classpath application without JavaFX modules cannot produce a runtime image.
+        @Test
+        void getJLinkCommandRejectsClasspathApplicationWithoutJavaFxModules() {
+            classUnderTest.buildDirectory = Paths.get("target");
+            classUnderTest.jlinkImageName = "image";
+            classUnderTest.jlinkExecutable = "jlink";
+            classUnderTest.modulePathElements = List.of();
+            classUnderTest.moduleDescriptor = null;
+
+            assertThatThrownBy(() -> getJLinkCommandMethod.invoke(classUnderTest))
+                    .isInstanceOf(InvocationTargetException.class)
+                    .cause()
+                    .isInstanceOf(MojoExecutionException.class)
+                    .hasMessage("No JavaFX modules were found to link");
+        }
+
+        /// Ensures a modular application command can be created without an explicit module path.
+        ///
+        /// @throws Exception If reflective invocation of the jlink command builder fails
+        @Test
+        void getJLinkCommandAllowsModularApplicationWithoutDependencyClasspathLauncher() throws Exception {
+            classUnderTest.buildDirectory = Paths.get("target");
+            classUnderTest.jlinkImageName = "image";
+            classUnderTest.jlinkExecutable = "jlink";
+            classUnderTest.moduleDescriptor = createMockModuleDescriptor("com.example.app");
+            classUnderTest.modulePathElements = List.of();
+
+            @SuppressWarnings("unchecked")
+            List<String> command = (List<String>) getJLinkCommandMethod.invoke(classUnderTest);
+
+            assertThat(command).doesNotContain("--module-path");
+            assertThat(command).contains(Paths.get("target/image").toAbsolutePath().toString());
+        }
+
+        /// Ensures jlink does not generate its modular launcher when dependencies must use the classpath.
+        ///
+        /// @throws Exception If reflective invocation of the jlink command builder fails
+        @Test
+        void getJLinkCommandDoesNotCreateJlinkLauncherForModularAppWithClasspath() throws Exception {
+            classUnderTest.buildDirectory = Paths.get("target");
+            classUnderTest.jlinkImageName = "image";
+            classUnderTest.jlinkExecutable = "jlink";
+            classUnderTest.moduleDescriptor = createMockModuleDescriptor("com.example.app");
+            classUnderTest.modulePathElements = List.of("module.jar");
+            classUnderTest.classPathElements = List.of("dependency.jar");
+            classUnderTest.launcher = "app";
+            classUnderTest.mainClass = "com.example.Main";
+
+            @SuppressWarnings("unchecked")
+            List<String> command = (List<String>) getJLinkCommandMethod.invoke(classUnderTest);
+
+            assertThat(command).doesNotContain("--launcher");
+        }
+
+        /// Verifies missing classpath entries are reported as a Maven execution error.
+        ///
+        /// @throws Exception If reflective invocation of the classpath copier fails
+        @Test
+        void copyClasspathElementsToImageReportsMissingSource() throws Exception {
+            Path temporaryDirectory = Files.createTempDirectory("javafx-jlink-classpath-test");
+            try {
+                classUnderTest.buildDirectory = temporaryDirectory.resolve("target");
+                classUnderTest.jlinkImageName = "image";
+                classUnderTest.classPathElements = List.of(temporaryDirectory.resolve("missing.jar").toString());
+
+                assertThatThrownBy(() -> copyClasspathElementsToImageMethod.invoke(classUnderTest))
+                        .isInstanceOf(InvocationTargetException.class)
+                        .cause()
+                        .isInstanceOf(MojoExecutionException.class)
+                        .hasMessage("Unable to copy classpath entries into runtime image");
+            } finally {
+                deleteFolder(temporaryDirectory);
+            }
+        }
+
+        /// Verifies that a launcher cannot be created without a configured main class.
+        @Test
+        void createClasspathLauncherRequiresMainClass() {
+            classUnderTest.mainClass = null;
+
+            assertThatThrownBy(() -> createClasspathLauncherMethod.invoke(classUnderTest))
+                    .isInstanceOf(InvocationTargetException.class)
+                    .cause()
+                    .isInstanceOf(MojoExecutionException.class)
+                    .hasMessage("JavaFX main class is required to create a launcher");
+        }
+
+        /// Verifies that a configured POSIX classpath launcher strips a module prefix from the main class.
+        ///
+        /// @throws Exception If temporary files or reflective launcher generation fail
+        @Test
+        void patchLauncherScriptsCreatesConfiguredClasspathLauncherAndUsesClassName() throws Exception {
+            Path temporaryDirectory = Files.createTempDirectory("javafx-jlink-classpath-launcher-test");
+            try {
+                classUnderTest.buildDirectory = temporaryDirectory.resolve("target");
+                classUnderTest.jlinkImageName = "image";
+                classUnderTest.launcher = "custom";
+                classUnderTest.mainClass = "example.module/com.example.Main";
+                classUnderTest.modulePathElements = List.of();
+                classUnderTest.pathElements = Map.of();
+
+                try (MockedStatic<Os> osMock = Mockito.mockStatic(Os.class)) {
+                    osMock.when(() -> Os.isFamily(Os.FAMILY_WINDOWS)).thenReturn(false);
+                    patchLauncherScriptsMethod.invoke(classUnderTest);
+                }
+
+                Path launcher = classUnderTest.buildDirectory.resolve("image", "bin", "custom");
+                String content = Files.readString(launcher);
+
+                assertThat(launcher).isExecutable();
+                assertThat(content)
+                        .contains("'com.example.Main'")
+                        .doesNotContain("example.module/");
+            } finally {
+                deleteFolder(temporaryDirectory);
+            }
+        }
+
+        /// Verifies that a classpath application does not receive a launcher unless one is configured.
+        ///
+        /// @throws Exception If reflective launcher patching fails
+        @Test
+        void patchLauncherScriptsDoesNotCreateClasspathLauncherWhenUnconfigured() throws Exception {
+            Path temporaryDirectory = Files.createTempDirectory("javafx-jlink-unconfigured-launcher-test");
+            try {
+                classUnderTest.buildDirectory = temporaryDirectory.resolve("target");
+                classUnderTest.jlinkImageName = "image";
+                classUnderTest.mainClass = "com.example.Main";
+                classUnderTest.modulePathElements = List.of();
+                classUnderTest.pathElements = Map.of();
+
+                patchLauncherScriptsMethod.invoke(classUnderTest);
+
+                assertThat(classUnderTest.buildDirectory.resolve("image", "bin")).doesNotExist();
+            } finally {
+                deleteFolder(temporaryDirectory);
+            }
+        }
+
+        /// Verifies that an unconfigured modular application does not gain a default launcher.
+        ///
+        /// @throws Exception If reflective launcher patching fails
+        @Test
+        void patchLauncherScriptsDoesNotCreateDefaultLauncherForModularApplication() throws Exception {
+            Path temporaryDirectory = Files.createTempDirectory("javafx-jlink-modular-default-launcher-test");
+            try {
+                classUnderTest.buildDirectory = temporaryDirectory.resolve("target");
+                classUnderTest.jlinkImageName = "image";
+                classUnderTest.mainClass = "com.example.Main";
+                classUnderTest.moduleDescriptor = createMockModuleDescriptor("com.example.app");
+
+                patchLauncherScriptsMethod.invoke(classUnderTest);
+
+                assertThat(classUnderTest.buildDirectory.resolve("image", "bin")).doesNotExist();
+            } finally {
+                deleteFolder(temporaryDirectory);
+            }
+        }
+
+        /// Verifies a classpath application launcher includes runtime options and image-relative dependencies.
+        ///
+        /// @throws Exception If temporary files or reflective launcher generation fail
+        @Test
+        void createClasspathLauncherWritesWindowsBatchScriptForClasspathApplication() throws Exception {
+            Path temporaryDirectory = Files.createTempDirectory("javafx-jlink-windows-launcher-test");
+            try {
+                Path dependency = temporaryDirectory.resolve("dependency.jar");
+                Files.writeString(dependency, "dependency");
+                Path javafxModule = Path.of("modules", "javafx-graphics.jar");
+                classUnderTest.buildDirectory = temporaryDirectory.resolve("target");
+                classUnderTest.jlinkImageName = "image";
+                classUnderTest.launcher = "app";
+                classUnderTest.mainClass = "example.module/com.example.Main";
+                classUnderTest.classPathElements = List.of(dependency.toString());
+                classUnderTest.modulePathElements = List.of(javafxModule.toString());
+                classUnderTest.pathElements = Map.of(
+                        javafxModule.toString(), JavaModuleDescriptor.newModule("javafx.graphics").build()
+                );
+                classUnderTest.loggingFormat = "plain format";
+                classUnderTest.additionalBinaries = List.of(new AdditionalBinary(
+                        temporaryDirectory.resolve("native library.dll"), "native library.dll", "java.library.path"
+                ));
+                classUnderTest.options = List.of("-Xmx128m");
+                classUnderTest.commandlineArgs = "--mode test";
+                copyClasspathElementsToImageMethod.invoke(classUnderTest);
+
+                try (MockedStatic<Os> osMock = Mockito.mockStatic(Os.class)) {
+                    osMock.when(() -> Os.isFamily(Os.FAMILY_WINDOWS)).thenReturn(true);
+                    patchLauncherScriptsMethod.invoke(classUnderTest);
+                }
+
+                Path batchLauncher = classUnderTest.buildDirectory.resolve("image", "bin", "app.bat");
+                String content = Files.readString(batchLauncher);
+                String relativeDependency = Path.of("..", "app", "classpath", "entry-000", "dependency.jar")
+                        .toString()
+                        .replace('/', File.separatorChar)
+                        .replace('\\', File.separatorChar);
+
+                assertThat(content)
+                        .startsWith("@echo off\r\n")
+                        .contains("\"-Djava.util.logging.SimpleFormatter.format=plain format\"")
+                        .contains("\"-Djava.library.path=%DIR%native library.dll\"")
+                        .contains("--add-modules javafx.graphics")
+                        .contains("--class-path \"%DIR%" + relativeDependency + "\"")
+                        .contains("-Xmx128m")
+                        .contains("\"com.example.Main\" --mode test %*\r\n")
+                        .doesNotContain("example.module/");
+            } finally {
+                deleteFolder(temporaryDirectory);
+            }
+        }
+
+        /// Verifies modular applications with classpath dependencies use a generated launcher.
+        ///
+        /// @throws Exception If temporary files or reflective launcher generation fail
+        @Test
+        void patchLauncherScriptsCreatesLauncherForModularApplicationWithClasspath() throws Exception {
+            Path temporaryDirectory = Files.createTempDirectory("javafx-jlink-modular-classpath-test");
+            try {
+                Path dependency = temporaryDirectory.resolve("dependency.jar");
+                Files.writeString(dependency, "dependency");
+                classUnderTest.buildDirectory = temporaryDirectory.resolve("target");
+                classUnderTest.jlinkImageName = "image";
+                classUnderTest.launcher = "app";
+                classUnderTest.mainClass = "com.example.Main";
+                classUnderTest.moduleDescriptor = createMockModuleDescriptor("com.example.app");
+                classUnderTest.classPathElements = List.of(dependency.toString());
+                copyClasspathElementsToImageMethod.invoke(classUnderTest);
+
+                try (MockedStatic<Os> osMock = Mockito.mockStatic(Os.class)) {
+                    osMock.when(() -> Os.isFamily(Os.FAMILY_WINDOWS)).thenReturn(true);
+                    patchLauncherScriptsMethod.invoke(classUnderTest);
+                }
+
+                Path batchLauncher = classUnderTest.buildDirectory.resolve("image", "bin", "app.bat");
+                String content = Files.readString(batchLauncher);
+
+                assertThat(content)
+                        .contains("--class-path")
+                        .contains("com.example.app/com.example.Main")
+                        .doesNotContain("--add-modules");
+            } finally {
+                deleteFolder(temporaryDirectory);
+            }
+        }
+
+        /// Verifies Windows launcher content omits `--add-modules` when no JavaFX module is resolved.
+        ///
+        /// @throws Exception If reflective launcher content generation fails
+        @Test
+        void createWindowsLauncherContentOmitsAddModulesWhenJavaFxModulesAreAbsent() throws Exception {
+            classUnderTest.mainClass = "com.example.Main";
+            classUnderTest.modulePathElements = List.of("dependency.jar");
+            classUnderTest.pathElements = Map.of(
+                    "dependency.jar", JavaModuleDescriptor.newModule("com.example.dependency").build()
+            );
+
+            String content = (String) createWindowsLauncherContentMethod.invoke(classUnderTest);
+
+            assertThat(content).contains("\"com.example.Main\" %*").doesNotContain("--add-modules");
+        }
+
+        /// Verifies POSIX launcher content uses an image-relative path for additional binaries.
+        ///
+        /// @throws Exception If reflective launcher content generation fails
+        @Test
+        void createUnixLauncherContentUsesImageRelativeAdditionalBinaryPath() throws Exception {
+            classUnderTest.mainClass = "com.example.Main";
+            classUnderTest.modulePathElements = List.of();
+            classUnderTest.pathElements = Map.of();
+            classUnderTest.additionalBinaries = List.of(new AdditionalBinary(
+                    Path.of("native library.so"), "native library.so", "java.library.path"
+            ));
+
+            String content = (String) createUnixLauncherContentMethod.invoke(classUnderTest);
+
+            assertThat(content).contains("\"-Djava.library.path=$DIR/native library.so\"");
+        }
+
+        /// Verifies optional classpath and module arguments are omitted when not applicable.
+        ///
+        /// @throws Exception If reflective launcher content generation fails
+        @Test
+        void createUnixLauncherContentOmitsOptionalClasspathAndModuleArguments() throws Exception {
+            classUnderTest.mainClass = "com.example.Main";
+            classUnderTest.modulePathElements = List.of("dependency.jar");
+            classUnderTest.pathElements = Map.of(
+                    "dependency.jar", JavaModuleDescriptor.newModule("com.example.dependency").build()
+            );
+
+            String content = (String) createUnixLauncherContentMethod.invoke(classUnderTest);
+
+            assertThat(content)
+                    .contains("'com.example.Main' \"$@\"")
+                    .doesNotContain("--add-modules")
+                    .doesNotContain("--class-path");
+        }
+
+        /// Verifies a modular launcher uses the module-qualified application main class.
+        ///
+        /// @throws Exception If reflective launcher content generation fails
+        @Test
+        void createUnixLauncherContentUsesQualifiedMainClassForModularApplication() throws Exception {
+            classUnderTest.moduleDescriptor = createMockModuleDescriptor("com.example.module");
+            classUnderTest.mainClass = "com.example.Main";
+
+            String content = (String) createUnixLauncherContentMethod.invoke(classUnderTest);
+
+            assertThat(content).contains("--module  'com.example.module/com.example.Main'");
+        }
+
+        /// Verifies filesystem failures are wrapped as Maven execution errors during launcher creation.
+        ///
+        /// @throws Exception If temporary file setup or reflective launcher generation fails
+        @Test
+        void createClasspathLauncherWrapsFilesystemErrors() throws Exception {
+            Path temporaryDirectory = Files.createTempDirectory("javafx-jlink-launcher-error-test");
+            try {
+                classUnderTest.buildDirectory = temporaryDirectory.resolve("target");
+                classUnderTest.jlinkImageName = "image";
+                classUnderTest.launcher = "app";
+                classUnderTest.mainClass = "com.example.Main";
+                Path launcherDirectory = classUnderTest.buildDirectory.resolve("image", "bin");
+                Files.createDirectories(launcherDirectory.getParent());
+                Files.writeString(launcherDirectory, "not a directory");
+
+                assertThatThrownBy(() -> createClasspathLauncherMethod.invoke(classUnderTest))
+                        .isInstanceOf(InvocationTargetException.class)
+                        .cause()
+                        .isInstanceOf(MojoExecutionException.class)
+                        .hasMessage("Unable to create launcher script");
+            } finally {
+                deleteFolder(temporaryDirectory);
+            }
+        }
+
+        /// Verifies an absent launcher argument is ignored.
+        ///
+        /// @throws Exception If reflective invocation of the argument appender fails
+        @Test
+        void appendLauncherArgumentIgnoresNullValue() throws Exception {
+            Method appendLauncherArgumentMethod = JavaFXJlinkMojo.class.getDeclaredMethod(
+                    "appendLauncherArgument", StringBuilder.class, String.class, boolean.class
+            );
+            appendLauncherArgumentMethod.setAccessible(true);
+            StringBuilder script = new StringBuilder();
+
+            appendLauncherArgumentMethod.invoke(classUnderTest, script, null, true);
+
+            assertThat(script).isEmpty();
         }
     }
 
